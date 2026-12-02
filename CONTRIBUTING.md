@@ -1,10 +1,14 @@
-# Contributing
+# 開発ガイド
 
-[Back to the README](README.md)
+- repvixの導入と基本操作は[README](README.md)に記載している。
+- マニフェストの形式とフィールドの制約は[データ構造の仕様](docs/S001_data_structure.md)を参照する。
 
-## Development
+<a id="development"></a>
 
-Use Rust 1.85 or newer, Git, and Python 3. Run the checks from the repository root:
+## 開発時のチェック
+
+- 開発にはRust 1.85以降、Git、Python 3が必要である。
+- 以下のチェックをリポジトリのルートで実行する。
 
 ```sh
 cargo fmt --check
@@ -13,19 +17,19 @@ cargo test --all
 python3 -m unittest discover -s tests -p 'test_install.py' -v
 ```
 
-## Publishing a release
+<a id="publishing-a-release"></a>
 
-The `Build and release` GitHub Actions workflow tests and packages all four
-platforms on pull requests and pushes to `main`. Pushing a `v*` tag also creates
-a GitHub Release containing `install.sh`, one `repvix-<target>.tar.gz` archive per
-platform, and a matching `.sha256` file for each archive. All assets are uploaded
-to a draft before it is published. Tags with a prerelease suffix are published
-as prereleases and are available through `--version`.
+## リリースの公開
 
-To publish a release, update the version in
-`Cargo.toml` (for example, to `1.2.0`), run `cargo check` to update `Cargo.lock`,
-and commit those files together with the installer and workflow. Then push the
-commit and its matching tag:
+- GitHub Actionsの`Build and release`は、プルリクエストと`main`へのプッシュでテストと4プラットフォーム分のパッケージ作成を行う。
+- `v*`タグをプッシュすると、`install.sh`、プラットフォームごとの`repvix-<target>.tar.gz`、各アーカイブに対応する`.sha256`ファイルを含むGitHubリリースが作成される。
+- ワークフローはすべての配布ファイルをドラフトにアップロードしてから公開する。
+- プレリリース接尾辞のあるタグはプレリリースとして公開され、インストーラーの`--version`で指定できる。
+
+1. `Cargo.toml`のパッケージバージョンを公開する値（例は`1.2.0`）に更新する。
+2. `cargo check`を実行して`Cargo.lock`を更新する。
+3. 更新したファイルをインストーラーとワークフローとともにコミットする。
+4. 次の例のようにコミットと対応するタグをプッシュする。
 
 ```sh
 git push origin main
@@ -33,6 +37,6 @@ git tag -a v1.2.0 -m "Release v1.2.0"
 git push origin v1.2.0
 ```
 
-The tag must exactly match `v` plus the package version in `Cargo.toml`. Wait for
-the workflow to finish before using the curl command. Existing published
-releases are never overwritten; use a new version when publishing changes.
+- タグ名は`Cargo.toml`のパッケージバージョンの先頭に`v`を付けた値と完全に一致させる。
+- curlを使ったインストールはワークフローの完了後に実行する。
+- 公開済みリリースの変更を配布する場合は、新しいバージョンを使う。

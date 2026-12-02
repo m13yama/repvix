@@ -1,59 +1,59 @@
-# Usage guide
+# 利用ガイド
 
-[Back to the README](../README.md)
+- 本書は`repvix.yaml`を使用する現行版の操作を扱う。
+- 初めてワークスペースを作る手順は[READMEの「使い始める」](../README.md#quick-start)に記載している。
 
-## Install
+<a id="install"></a>
 
-Install the latest release on Linux or macOS (x86_64 or ARM64):
+## インストール
+
+- LinuxまたはmacOS（x86_64、ARM64）に最新版をインストールする。
 
 ```sh
 curl -fsSL https://github.com/m13yama/repvix/releases/latest/download/install.sh | bash
 ```
 
-The installer downloads a prebuilt binary, verifies its SHA-256 checksum, and
-installs it to `~/.local/bin`. Rust and `sudo` are not required. Linux binaries
-are statically linked with musl. You need Bash, curl, tar, and either
-`sha256sum` (Linux) or `shasum` (macOS); Git is required to use repvix.
-
-If `~/.local/bin` is not already on your `PATH`, add this to your shell profile:
+- インストーラーは配布バイナリのSHA-256チェックサムを検証し、`~/.local/bin`に配置する。
+- 配布バイナリの導入にRustや`sudo`は不要である。
+- Linux用のバイナリはmuslで静的リンクされている。
+- インストールにはBash、curl、tar、および`sha256sum`（Linux）か`shasum`（macOS）が必要である。
+- repvixの利用にはGitが必要である。
+- `~/.local/bin`が`PATH`に含まれていない場合は、シェルの設定ファイルに次の行を追加する。
 
 ```sh
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-Run the installer again to upgrade. To select a release or installation directory:
+- 更新時はインストーラーを再実行する。
+- バージョンは`--version`、配置先は`--install-dir`で指定する。
 
 ```sh
 curl -fsSL https://github.com/m13yama/repvix/releases/latest/download/install.sh \
   | bash -s -- --version v1.2.0 --install-dir "$HOME/bin"
 ```
 
-`REPVIX_VERSION` and `REPVIX_INSTALL_DIR` can also be passed as environment
-variables to `bash`. Use `bash -s -- --help` to see the options. Release assets
-must have been published by the
-[release workflow](../CONTRIBUTING.md#publishing-a-release); the original v1.0.0
-and v1.1.0 releases do not contain prebuilt binaries or the installer.
-
-To build from a local checkout with Rust 1.85 or newer:
+- バージョンと配置先は、`bash`の環境変数`REPVIX_VERSION`と`REPVIX_INSTALL_DIR`でも指定できる。
+- インストーラーのオプションは、上の例の`bash -s --`に`--help`を渡すと確認できる。
+- インストーラーを利用するには[リリース手順](../CONTRIBUTING.md#publishing-a-release)で配布ファイルが公開されている必要がある。
+- 当初のv1.0.0とv1.1.0には配布バイナリとインストーラーが含まれていない。
+- ローカルのソースからビルドする場合は、Rust 1.85以降で次を実行する。
 
 ```sh
 cargo install --locked --path .
 ```
 
-## Path model
+<a id="path-model"></a>
 
-`workspace.base_path` controls where repositories are cloned.
-It may be absolute or relative to the directory containing `repvix.yaml`.
+## リポジトリの配置先
 
-Each repository has a `path`, but that path is always a **parent
-directory below `base_path`**. The repository's final directory name is always
-derived from its remote URL and cannot be changed.
+- `workspace.base_path`はクローンの基準ディレクトリである。
+- `workspace.base_path`には絶対パスか、`repvix.yaml`のあるディレクトリからの相対パスを指定する。
+- 各リポジトリの`path`は、`base_path`から見た親ディレクトリを表す。
+- 末尾のディレクトリ名にはリモートURLから導いたリポジトリ名を使う。
 
 ```text
 destination = workspace.base_path / repo.path / repository-name
 ```
-
-For example:
 
 ```yaml
 version: 2
@@ -71,110 +71,100 @@ repos:
     branch: release/next
 ```
 
-The destinations are `../sources/apps/frontend` and
-`../sources/services/api`. Absolute repository `path` values and `..` are
-rejected so they cannot escape `base_path`.
+- 上の例では配置先が`../sources/apps/frontend`と`../sources/services/api`になる。
+- 各登録には`name`、`url`、`path`が必要である。
+- `name`は`url`から導いたリポジトリ名と一致させる。
+- `add`で`--path`を省略すると`path: .`が記録される。
+- `path`に絶対パスや`..`を指定すると、`base_path`の外への配置を防ぐためエラーになる。
 
-Every repository entry contains `name`, `url`, and `path`. When `--path` is
-omitted from `add`, repvix writes `path: .`. The `name` must match the
-repository name derived from `url`.
+<a id="prepare-repository-branches"></a>
 
-## Prepare repository branches
+## ブランチの準備
 
-Each repository can specify its own optional `branch` in `repvix.yaml`.
-`add --branch BRANCH` (or `-b BRANCH`) saves it in the configuration. Running
-`repvix clone` clones missing repositories on their configured branches and
-switches existing repositories to those branches. To change a configured
-branch, edit `branch` in the YAML and run `repvix clone` again.
+- `repvix.yaml`の`branch`はリポジトリごとに指定できる任意の項目である。
+- `add --branch BRANCH`または`add -b BRANCH`で、準備するブランチを設定に保存する。
+- `repvix clone`は未取得のリポジトリを指定ブランチでクローンし、既存のリポジトリも指定ブランチに切り替える。
+- 準備するブランチを変更するには、YAMLの`branch`を編集して`repvix clone`を再実行する。
+- `branch`がない場合、新規クローンではリモートの既定ブランチを使い、既存のリポジトリでは現在のブランチを保つ。
+- `branch`を含まない従来の設定ファイルもそのまま使える。
 
-Without `branch`, new clones use the remote's default branch and existing
-repositories are left on their current branch. Existing configuration files
-without this field continue to work.
+### 既存リポジトリの切替
 
-Branch switching uses `git switch` without forcing or resetting changes. If
-local changes prevent switching, or a branch is unavailable, the command
-reports the failure, continues with the other repositories, and exits non-zero.
-It does not pull or fetch existing repositories; a newly published remote
-branch must first be fetched there. Switching existing repositories requires
-Git 2.23 or newer.
+- 既存のリポジトリのブランチ切替には、Git 2.23以降の`git switch`を使う。
+- 切替時は、ローカル変更の破棄を伴う強制切替やリセットを行わない。
+- ローカル変更が競合する場合やブランチが見つからない場合は、該当リポジトリの失敗を表示して残りを処理する。
+- 1件でも失敗した場合は、処理終了時に非ゼロの終了コードを返す。
+- `clone`は既存のリポジトリでフェッチやプルを行わないため、リモートに新設されたブランチを使う際は事前にフェッチする。
+- `repvix branch NAME`と`repvix checkout BRANCH`は全リポジトリの作業ブランチを切り替える一時的な操作であり、YAMLの`branch`は書き換えない。
 
-`repvix branch NAME` and `repvix checkout BRANCH` remain temporary operations
-across all repositories; they do not change the branches saved in the YAML.
+<a id="import-existing-repositories"></a>
 
-## Import existing repositories
+## 既存リポジトリの登録
 
-Run these examples from the workspace directory, using the `../sources` base
-path in the configuration above. An existing repository below
-`workspace.base_path` can be imported directly:
+- 以降の例は前述の設定を使い、ワークスペースのディレクトリから実行する。
+- `workspace.base_path`配下のリポジトリは、パスを指定して登録できる。
 
 ```sh
 repvix import ../sources/apps/frontend
 ```
 
-Import multiple repositories by listing all of their paths. Each repository is
-processed even if another one fails, and the command prints a result table and
-summary before returning a non-zero status when failures occurred:
+- 複数のパスも指定できる。
+- 一部で失敗しても残りを処理し、結果の一覧と集計を表示してから非ゼロの終了コードを返す。
 
 ```sh
 repvix import ../sources/apps/frontend ../sources/services/api
 ```
 
-To discover repositories recursively below `workspace.base_path`, use a regular
-expression. The expression is matched against paths relative to the base path,
-such as `apps/frontend`. Use `.*` to import every discovered repository:
+- `--regex`は`base_path`配下を再帰的に探索し、`apps/frontend`のような相対パスに正規表現を適用する。
+- すべて登録するには`.*`を指定する。
 
 ```sh
 repvix import --regex '.*'
 repvix import --regex '^apps/'
 ```
 
-The command verifies the Git top-level directory, reads the `origin` URL, and
-writes all required repository fields. The directory name must match the
-repository name in the origin URL. For a repository without an `origin`, pass
-the URL explicitly. `--url` is only available when importing one repository:
+- `import`は対象がGit作業ツリーのルートであることを確認し、`origin`のURLから登録に必要な項目を記録する。
+- ディレクトリ名は`origin`のURLから導いたリポジトリ名と一致させる。
+- `origin`がない場合は、1件だけを対象に`--url`で取得元を指定できる。
 
 ```sh
 repvix import ../sources/apps/frontend \
   --url git@github.com:acme/frontend.git
 ```
 
-Import also records each repository's current branch, including when using
-multiple paths or `--regex`. Re-importing updates the recorded branch. Use
-`--branch` (or `-b`) to record a different branch without switching the local
-repository; with multiple paths or a regex, it applies to every imported
-repository:
+- 複数パスや正規表現で登録する場合も、リポジトリごとに現在のブランチを記録する。
+- 同じリポジトリを再登録すると、設定内のブランチが更新される。
+- `--branch`または`-b`で記録するブランチを指定しても、ローカルのブランチは切り替わらない。
+- 複数パスや正規表現と組み合わせた`--branch`は、登録対象すべてに適用される。
 
 ```sh
 repvix import ../sources/apps/frontend --branch release/next
 ```
 
-A repository with a detached HEAD requires an explicit `--branch` so the saved
-configuration can prepare a named branch later.
+- HEADがブランチを指していない状態（detached HEAD）では、後で準備するブランチ名を`--branch`で指定する。
+- バージョン1の設定は引き続き読み取れる。
+- ローカルパスをURLとして登録済みの配置先を再登録すると、`origin`のURLに置き換えてバージョン2形式で保存する。
 
-Version 1 configuration files remain readable. Importing an already configured
-local destination replaces its local-path URL with the origin URL and saves the
-configuration in the explicit version 2 format.
+<a id="remove-repositories-from-the-configuration"></a>
 
-## Remove repositories from the configuration
+## リポジトリの登録解除
 
-`remove` only removes entries from `repvix.yaml`. Working directories and all
-files inside them are always kept. Multiple names or destinations can be
-specified, or repositories can be selected by their base-path-relative
-destination:
+- `remove`は`repvix.yaml`から登録を取り除き、作業ディレクトリとその中のファイルを保持する。
+- 複数の名前や配置先を直接指定するか、`base_path`からの相対配置先を正規表現で指定できる。
 
 ```sh
 repvix remove api frontend
 repvix remove --regex '^apps/'
 ```
 
-If any explicit name or destination is unknown, nothing is removed. After a
-repository is removed from the configuration, `sync` reports its remaining Git
-working directory as unconfigured and skips it.
+- 直接指定した名前または配置先に不明なものが一つでもあれば、すべての登録を保持する。
+- 登録解除後の`sync`は、残ったGit作業ディレクトリを未登録として報告し、処理対象から除く。
 
-## Workspace commands
+<a id="workspace-commands"></a>
 
-Run these from the directory containing `repvix.yaml` or one of its
-subdirectories:
+## ワークスペースのコマンド
+
+- 次の例は`repvix.yaml`があるディレクトリとその配下で実行できる。
 
 ```text
 repvix list
@@ -187,43 +177,41 @@ repvix sync --rebase
 repvix exec -- cargo test
 ```
 
-`list` prints repository names, workspace-relative destinations, configured
-branches (`-` when unspecified), and remotes as an aligned table. `status`
-provides one row per repository with its branch,
-upstream divergence, working-tree state, change counts, and destination, then
-prints a workspace summary. Interactive terminals use color to distinguish
-clean, changed, and error states; set `NO_COLOR` or pipe the output to disable
-ANSI styling.
+- `list`は名前、ワークスペースからの相対配置先、設定ブランチ（未指定は`-`）、リモートを表で表示する。
+- `status`はブランチ、上流との差、作業ツリーの状態、変更件数、配置先をリポジトリごとに表示し、最後に全体を集計する。
+- 対話端末では変更なし・変更あり・エラーを色で区別し、`NO_COLOR`の設定時やパイプへの出力時は色を付けない。
+- `sync`は各リポジトリで`git pull`を実行し、廃止予定の`--rebase`指定時は`git pull --rebase`を使う。
+- `branch NAME`は各リポジトリでブランチを作成して切り替える。
+- `checkout BRANCH`は各リポジトリで既存のブランチに切り替える。
+- `exec`はプログラムを直接起動するため、パイプやリダイレクトを使う場合は`sh -c`などのシェルを明示する。
 
-`sync` runs `git pull` in each configured repository; `--rebase` uses
-`git pull --rebase`. `branch NAME` creates and checks out a branch in each
-repository, while `checkout BRANCH` switches to an existing branch.
+<a id="stored-commands"></a>
 
-Commands are executed directly rather than through a shell. Pipelines and
-redirections therefore require an explicit shell such as `sh -c`.
+## コマンドの保存と実行
 
-## Stored commands
+- `repvix command`と`repvix run`は廃止予定である。
 
 ```sh
-repvix command add test --description "Run tests" -- cargo test --all
+repvix command add test --description "テストを実行する" -- cargo test --all
 repvix command list
 repvix run test
 repvix run test -- --release
 repvix command remove test
 ```
 
-Stored commands live in `repvix.yaml` as a program and an argument array, so
-arguments do not need to be reconstructed from a shell command string.
+- 保存したコマンドは`repvix.yaml`にプログラム名と引数の配列として格納され、実行時にシェルのコマンド文字列を組み立てる必要がない。
 
-## Bash completion
+<a id="bash-completion"></a>
 
-Enable completion for the current shell:
+## Bashの補完
+
+- 現在のシェルで補完を有効にする。
 
 ```sh
 source <(repvix completions bash)
 ```
 
-Install it for the current user:
+- ユーザー単位で補完スクリプトをインストールする。
 
 ```sh
 mkdir -p ~/.local/share/bash-completion/completions
@@ -231,5 +219,4 @@ repvix completions bash \
   > ~/.local/share/bash-completion/completions/repvix
 ```
 
-The generated script is standalone and does not depend on helper functions
-from the `bash-completion` package.
+- 生成されたスクリプトは単独で動作し、`bash-completion`パッケージの補助関数を必要としない。
