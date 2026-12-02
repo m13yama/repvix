@@ -276,6 +276,7 @@ version = "1.2.0"
 dependencies = [
  "clap",
  "regex",
+ "rustix",
  "serde",
  "serde_yaml",
  "tempfile",

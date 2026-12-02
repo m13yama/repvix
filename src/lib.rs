@@ -1,7 +1,10 @@
-pub mod app;
 pub mod cli;
-pub mod config;
-pub mod error;
-pub mod process;
+mod display;
+mod error;
+mod git;
+mod manage;
+pub mod manifest;
+mod register;
+mod worktree;
 
 pub use error::{Error, Result};

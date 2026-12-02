@@ -38,3 +38,9 @@ impl std::error::Error for Error {
         }
     }
 }
+
+impl From<io::Error> for Error {
+    fn from(value: io::Error) -> Self {
+        Self::io("I/O error", value)
+    }
+}

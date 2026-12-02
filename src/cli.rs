@@ -1,442 +1,203 @@
-use crate::app;
-use crate::config::{CONFIG_FILE, Config, StoredCommand, find_workspace};
-use crate::process::SystemRunner;
-use crate::{Error, Result};
-use clap::{Args, Parser, Subcommand, ValueEnum};
-use std::ffi::OsString;
+use crate::manifest::{Manifest, find_workspace, init, selection};
+use crate::worktree::{self, Operation};
+use crate::{Error, Result, display, manage, register};
+use clap::{Parser, Subcommand, ValueEnum};
+use rustix::fs::{FlockOperation, flock};
+use std::fs::File;
 use std::io::{self, IsTerminal, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-#[derive(Debug, Parser)]
+#[derive(Parser)]
 #[command(
     name = "repvix",
     version,
-    about = "Manage multiple Git repositories as one workspace"
+    about = "Manage Git worktrees with named manifests"
 )]
-pub struct Cli {
+struct Cli {
     #[command(subcommand)]
-    command: CliCommand,
+    command: Command,
 }
 
-#[derive(Debug, Subcommand)]
-enum CliCommand {
-    /// Initialize a workspace.
+#[derive(Subcommand)]
+enum Command {
+    /// Create and select an empty default manifest.
     Init {
         #[arg(long)]
         name: Option<String>,
-        /// Clone base path. Relative paths are resolved from repvix.yaml.
         #[arg(long, default_value = "repos")]
-        base_path: PathBuf,
+        base_path: String,
     },
-    /// Add a repository. PATH is a parent below base_path, not a new repository name.
+    /// Register a remote or local repository in the selected manifest.
     Add {
         url: String,
+        /// Parent directory below the workspace base path.
         #[arg(long)]
-        path: Option<PathBuf>,
-        /// Branch to prepare when cloning this repository.
+        path: Option<String>,
         #[arg(short, long)]
         branch: Option<String>,
     },
-    /// Import one or more existing repositories below workspace.base_path.
+    /// Register existing Git worktrees below the base path.
     Import {
-        #[arg(
-            num_args = 1..,
-            required_unless_present = "regex",
-            conflicts_with = "regex"
-        )]
+        #[arg(num_args=1.., required_unless_present="regex", conflicts_with="regex")]
         repositories: Vec<PathBuf>,
-        /// Override the repository's origin URL. Only valid with one repository.
         #[arg(long, conflicts_with = "regex")]
         url: Option<String>,
-        /// Record this branch instead of each repository's current branch.
+        #[arg(long)]
+        regex: Option<String>,
         #[arg(short, long)]
         branch: Option<String>,
-        /// Discover repositories below base_path matching a relative-path regex.
-        #[arg(long)]
-        regex: Option<String>,
     },
-    /// Remove repositories from repvix.yaml without deleting working directories.
+    /// Remove registrations and keep their worktrees.
     Remove {
-        /// Repository names or destinations.
-        #[arg(
-            num_args = 1..,
-            required_unless_present = "regex",
-            conflicts_with = "regex"
-        )]
+        #[arg(num_args=1.., required_unless_present="regex", conflicts_with="regex")]
         repositories: Vec<String>,
-        /// Select repositories by their base-path-relative destination.
         #[arg(long)]
         regex: Option<String>,
     },
-    /// Clone missing repositories and check out their configured branches.
-    Clone,
-    /// List repositories and their resolved destinations.
-    List,
-    /// Show Git status for every repository.
-    Status,
-    /// Create the same branch in every repository.
-    Branch { name: String },
-    /// Check out the same branch in every repository.
-    Checkout { branch: String },
-    /// Pull changes in every repository.
-    Sync {
+    /// Prepare missing and existing worktrees at their declared revisions.
+    Clone {
+        /// Require every destination to be free and roll back all new clones on failure.
         #[arg(long)]
-        rebase: bool,
+        recover: bool,
     },
-    /// Execute a program directly in every repository. Use `--` before program flags.
-    Exec(ExecArgs),
-    /// Manage named commands stored in repvix.yaml.
-    Command {
+    /// Update existing worktrees to their declared revisions.
+    Sync,
+    /// List repositories from the selected manifest.
+    List,
+    /// Compare local worktrees with the selected manifest.
+    Status,
+    /// List, select, or export manifests.
+    Manifest {
         #[command(subcommand)]
-        action: StoredCommandAction,
+        action: Action,
     },
-    /// Run a stored command in every repository.
-    Run {
-        name: String,
-        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
-        extra_args: Vec<OsString>,
-    },
-    /// Generate a shell completion script.
+    /// Generate shell completions.
     Completions {
         #[arg(value_enum)]
-        shell: CompletionShell,
+        shell: Shell,
     },
 }
 
-#[derive(Clone, Copy, Debug, ValueEnum)]
-enum CompletionShell {
+#[derive(Subcommand)]
+enum Action {
+    /// List available manifests and mark the selected one.
+    List,
+    /// Select a manifest for subsequent operations.
+    Checkout { name: String },
+    /// Save a separate manifest and interactively choose whether to pin commits.
+    Export {
+        name: String,
+        /// Record the current commit of every registered worktree without prompting.
+        #[arg(long, conflicts_with = "copy")]
+        pin: bool,
+        /// Copy the selected definition without prompting.
+        #[arg(long)]
+        copy: bool,
+    },
+}
+
+#[derive(Clone, ValueEnum)]
+enum Shell {
     Bash,
 }
 
-#[derive(Debug, Args)]
-struct ExecArgs {
-    #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
-    command: Vec<OsString>,
+pub(crate) fn interactive() -> bool {
+    io::stdin().is_terminal()
 }
 
-#[derive(Debug, Subcommand)]
-enum StoredCommandAction {
-    /// Store a command. Everything after `--` is saved as program and arguments.
-    Add {
-        name: String,
-        #[arg(long)]
-        description: Option<String>,
-        #[arg(required = true, last = true, allow_hyphen_values = true)]
-        command: Vec<String>,
-    },
-    Remove {
-        name: String,
-    },
-    List,
+pub(crate) fn confirm(prompt: &str) -> Result<bool> {
+    loop {
+        eprint!("{prompt} [y/N] ");
+        io::stderr().flush()?;
+        let mut answer = String::new();
+        if io::stdin().read_line(&mut answer)? == 0 {
+            return Err(Error::Usage("input ended before a choice was made".into()));
+        }
+        match answer.trim().to_ascii_lowercase().as_str() {
+            "y" => return Ok(true),
+            "n" | "" => return Ok(false),
+            _ => eprintln!("Enter y or n."),
+        }
+    }
 }
 
 pub fn run() -> Result<()> {
-    let cli = Cli::parse();
-    let current = std::env::current_dir()
-        .map_err(|error| Error::io("failed to determine current directory", error))?;
-    let stdout = io::stdout();
-    let output_options = app::OutputOptions {
-        color: stdout.is_terminal()
-            && std::env::var_os("NO_COLOR").is_none()
-            && std::env::var_os("TERM").is_none_or(|term| term != "dumb"),
-    };
-    let mut stdout = stdout.lock();
-    execute(cli, &current, &SystemRunner, &mut stdout, output_options)
-}
-
-fn execute(
-    cli: Cli,
-    current: &Path,
-    runner: &SystemRunner,
-    output: &mut dyn Write,
-    output_options: app::OutputOptions,
-) -> Result<()> {
-    if let CliCommand::Completions { shell } = cli.command {
-        return generate_completions(shell, output);
-    }
-    if let CliCommand::Init { name, base_path } = cli.command {
-        let inferred_name = current
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("workspace")
-            .to_owned();
-        let config = app::init_workspace(current, name.unwrap_or(inferred_name), base_path)?;
-        writeln!(
-            output,
-            "initialized {} with base path {}",
-            current.join(CONFIG_FILE).display(),
-            config.base_path(current).display()
-        )
-        .map_err(|error| Error::io("failed to write output", error))?;
+    let command = Cli::parse().command;
+    if let Command::Completions { shell: Shell::Bash } = command {
+        print!("{}", include_str!("completion.bash"));
         return Ok(());
     }
-
-    let workspace_root = find_workspace(current)?;
-    let mut config = Config::load(&workspace_root)?;
-    match cli.command {
-        CliCommand::Init { .. } => unreachable!(),
-        CliCommand::Completions { .. } => unreachable!(),
-        CliCommand::Add { url, path, branch } => {
-            let destination = app::add_repository(&mut config, &workspace_root, url, path, branch)?;
-            writeln!(output, "added repository -> {}", destination.display())
-                .map_err(|error| Error::io("failed to write output", error))
-        }
-        CliCommand::Import {
-            mut repositories,
-            url,
-            branch,
-            regex,
-        } => {
-            if repositories.len() > 1 && url.is_some() {
-                return Err(Error::Usage(
-                    "--url can only be used when importing one repository".into(),
-                ));
+    let cwd = std::env::current_dir()?;
+    let root = if matches!(command, Command::Init { .. }) {
+        &cwd
+    } else {
+        find_workspace(&cwd)?
+    };
+    // Keep selection, read-modify-write operations and clone publication consistent between repvix processes.
+    let lock = File::open(root)?;
+    let read_only = matches!(
+        command,
+        Command::List
+            | Command::Status
+            | Command::Manifest {
+                action: Action::List
             }
-            let regex_mode = regex.is_some();
-            if let Some(regex) = regex.as_deref() {
-                repositories = app::find_repositories_matching(&config, &workspace_root, regex)?;
-            } else {
-                for repository in &mut repositories {
-                    if !repository.is_absolute() {
-                        *repository = current.join(&*repository);
-                    }
+    );
+    let mode = if read_only {
+        FlockOperation::LockShared
+    } else {
+        FlockOperation::LockExclusive
+    };
+    flock(&lock, mode).map_err(|e| Error::io("locking workspace", e.into()))?;
+    match command {
+        Command::Init { name, base_path } => init(root, name, base_path),
+        Command::Manifest {
+            action: Action::List,
+        } => manage::list(root),
+        Command::Manifest {
+            action: Action::Checkout { name },
+        } => manage::checkout(root, &name),
+        command => {
+            let name = selection(root)?.ok_or_else(|| {
+                Error::Usage("no active manifest; use repvix manifest checkout <name>".into())
+            })?;
+            let mut manifest = Manifest::load(root, &name)?;
+            match command {
+                Command::Add { url, path, branch } => {
+                    register::add(root, &name, &mut manifest, url, path, branch)
                 }
-            }
-
-            if repositories.len() == 1 && !regex_mode {
-                let imported = app::import_repository(
-                    runner,
-                    &mut config,
-                    &workspace_root,
-                    &repositories[0],
+                Command::Import {
+                    repositories,
+                    regex,
                     url,
                     branch,
-                )?;
-                let action = match imported.action {
-                    app::ImportAction::Added => "imported",
-                    app::ImportAction::Updated => "updated",
-                };
-                writeln!(
-                    output,
-                    "{action} {} -> {}",
-                    imported.repo.name,
-                    imported.destination.display()
-                )
-                .map_err(|error| Error::io("failed to write output", error))
-            } else {
-                app::import_repositories(
-                    runner,
-                    &mut config,
-                    &workspace_root,
-                    &repositories,
-                    branch,
-                    output,
-                    output_options,
-                )
-            }
-        }
-        CliCommand::Remove {
-            repositories,
-            regex,
-        } => {
-            let selector = match regex {
-                Some(regex) => app::RepositorySelector::Regex(regex),
-                None => app::RepositorySelector::Names(repositories),
-            };
-            app::remove_repositories(
-                &mut config,
-                &workspace_root,
-                selector,
-                output,
-                output_options,
-            )
-        }
-        CliCommand::Clone => app::clone_repositories(runner, &config, &workspace_root, output),
-        CliCommand::List => {
-            app::list_repositories_with_options(&config, &workspace_root, output, output_options)
-        }
-        CliCommand::Status => {
-            app::git_status_with_options(runner, &config, &workspace_root, output, output_options)
-        }
-        CliCommand::Branch { name } => {
-            app::create_branch(runner, &config, &workspace_root, &name, output)
-        }
-        CliCommand::Checkout { branch } => {
-            app::checkout(runner, &config, &workspace_root, &branch, output)
-        }
-        CliCommand::Sync { rebase } => app::sync_with_options(
-            runner,
-            &config,
-            &workspace_root,
-            rebase,
-            output,
-            output_options,
-        ),
-        CliCommand::Exec(args) => {
-            let mut command = args.command.into_iter();
-            let program = command
-                .next()
-                .ok_or_else(|| Error::Usage("exec requires a program".into()))?;
-            app::exec_for_all(
-                runner,
-                &config,
-                &workspace_root,
-                program,
-                command.collect(),
-                output,
-            )
-        }
-        CliCommand::Command { action } => match action {
-            StoredCommandAction::Add {
-                name,
-                description,
-                command,
-            } => {
-                let mut parts = command.into_iter();
-                let program = parts.next().ok_or_else(|| {
-                    Error::Usage("command add requires a program after `--`".into())
-                })?;
-                app::add_command(
-                    &mut config,
-                    &workspace_root,
-                    name.clone(),
-                    StoredCommand {
-                        description,
-                        program,
-                        args: parts.collect(),
-                    },
-                )?;
-                writeln!(output, "stored command `{name}`")
-                    .map_err(|error| Error::io("failed to write output", error))
-            }
-            StoredCommandAction::Remove { name } => {
-                app::remove_command(&mut config, &workspace_root, &name)?;
-                writeln!(output, "removed command `{name}`")
-                    .map_err(|error| Error::io("failed to write output", error))
-            }
-            StoredCommandAction::List => {
-                for (name, command) in &config.commands {
-                    let description = command.description.as_deref().unwrap_or("");
-                    writeln!(
-                        output,
-                        "{name}\t{} {}\t{description}",
-                        command.program,
-                        command.args.join(" ")
-                    )
-                    .map_err(|error| Error::io("failed to write output", error))?;
+                } => register::import(root, &name, &mut manifest, repositories, regex, url, branch),
+                Command::Remove {
+                    repositories,
+                    regex,
+                } => register::remove(root, &name, &mut manifest, repositories, regex),
+                Command::Clone { recover } => {
+                    worktree::run(root, &manifest, Operation::Clone { recover })
                 }
-                Ok(())
+                Command::Sync => worktree::run(root, &manifest, Operation::Sync),
+                Command::List => display::list(&manifest),
+                Command::Status => display::status(root, &manifest),
+                Command::Manifest {
+                    action: Action::Export { name, pin, copy },
+                } => manage::export(
+                    root,
+                    &name,
+                    manifest,
+                    if pin {
+                        Some(true)
+                    } else if copy {
+                        Some(false)
+                    } else {
+                        None
+                    },
+                ),
+                _ => unreachable!(),
             }
-        },
-        CliCommand::Run { name, extra_args } => {
-            app::run_stored_command(runner, &config, &workspace_root, &name, extra_args, output)
         }
     }
 }
-
-fn generate_completions(shell: CompletionShell, output: &mut dyn Write) -> Result<()> {
-    let script = match shell {
-        CompletionShell::Bash => BASH_COMPLETION,
-    };
-    output
-        .write_all(script.as_bytes())
-        .map_err(|error| Error::io("failed to write completion script", error))
-}
-
-const BASH_COMPLETION: &str = r#"# bash completion for repvix
-_repvix() {
-    local cur prev command candidates action
-    cur="${COMP_WORDS[COMP_CWORD]}"
-    prev="${COMP_WORDS[COMP_CWORD-1]}"
-    command="${COMP_WORDS[1]}"
-
-    if (( COMP_CWORD == 1 )); then
-        candidates="init add import remove clone list status branch checkout sync exec command run completions help"
-        COMPREPLY=( $(compgen -W "$candidates" -- "$cur") )
-        return
-    fi
-
-    case "$prev" in
-        --base-path|--path)
-            COMPREPLY=( $(compgen -d -- "$cur") )
-            return
-            ;;
-        --url|--name|--description|--regex|--branch|-b)
-            return
-            ;;
-    esac
-
-    case "$command" in
-        init)
-            candidates="--name --base-path --help"
-            ;;
-        add)
-            candidates="--path --branch -b --help"
-            ;;
-        import)
-            if [[ "$cur" != -* && " ${COMP_WORDS[*]} " != *" --regex "* ]]; then
-                COMPREPLY=( $(compgen -d -- "$cur") )
-                return
-            fi
-            candidates="--url --regex --branch -b --help"
-            ;;
-        remove)
-            candidates="--regex --help $(repvix list 2>/dev/null | awk 'NR > 1 {print $1}')"
-            ;;
-        clone|list|status)
-            candidates="--help"
-            ;;
-        branch|checkout)
-            candidates="--help"
-            ;;
-        sync)
-            candidates="--rebase --help"
-            ;;
-        exec)
-            candidates="--help"
-            ;;
-        command)
-            if (( COMP_CWORD == 2 )); then
-                candidates="add remove list help"
-            else
-                action="${COMP_WORDS[2]}"
-                case "$action" in
-                    add)
-                        candidates="--description --help --"
-                        ;;
-                    remove)
-                        if (( COMP_CWORD == 3 )); then
-                            candidates="$(repvix command list 2>/dev/null | cut -f1)"
-                        else
-                            candidates="--help"
-                        fi
-                        ;;
-                    *)
-                        candidates="--help"
-                        ;;
-                esac
-            fi
-            ;;
-        run)
-            if (( COMP_CWORD == 2 )); then
-                candidates="$(repvix command list 2>/dev/null | cut -f1)"
-            else
-                candidates="--help"
-            fi
-            ;;
-        completions)
-            candidates="bash --help"
-            ;;
-        help)
-            candidates="init add import remove clone list status branch checkout sync exec command run completions"
-            ;;
-        *)
-            candidates="--help --version"
-            ;;
-    esac
-
-    COMPREPLY=( $(compgen -W "$candidates" -- "$cur") )
-}
-
-complete -F _repvix repvix
-"#;
