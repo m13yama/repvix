@@ -16,7 +16,7 @@ _repvix() {
             COMPREPLY=( $(compgen -d -- "$cur") )
             return
             ;;
-        --url|--name|--regex|--branch|-b)
+        --url|--name|--regex|--branch|-b|--group)
             return
             ;;
     esac
@@ -26,26 +26,26 @@ _repvix() {
             candidates="--name --base-path --help"
             ;;
         add)
-            candidates="--path --branch -b --help"
+            candidates="--group --path --branch -b --help"
             ;;
         import)
             if [[ "$cur" != -* && " ${COMP_WORDS[*]} " != *" --regex "* ]]; then
                 COMPREPLY=( $(compgen -d -- "$cur") )
                 return
             fi
-            candidates="--url --regex --branch -b --help"
+            candidates="--group --url --regex --branch -b --help"
             ;;
         remove)
             candidates="--regex --help $(repvix list 2>/dev/null | awk 'NR > 1 {print $1}')"
             ;;
         clone)
-            candidates="--recover --help"
+            candidates="--group --recover --help"
             ;;
         list|status)
             candidates="--help"
             ;;
         sync)
-            candidates="--help"
+            candidates="--group --help"
             ;;
         manifest)
             if (( COMP_CWORD == 2 )); then

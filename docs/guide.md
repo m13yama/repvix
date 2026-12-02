@@ -28,7 +28,7 @@ export PATH="$HOME/.local/bin:$PATH"
 
 ```sh
 curl -fsSL https://github.com/m13yama/repvix/releases/latest/download/install.sh \
-  | bash -s -- --version v2.0.0 --install-dir "$HOME/bin"
+  | bash -s -- --version v3.0.0 --install-dir "$HOME/bin"
 ```
 
 - バージョンと配置先は、`bash`の環境変数`REPVIX_VERSION`と`REPVIX_INSTALL_DIR`でも指定できる。
@@ -46,13 +46,24 @@ cargo install --locked --path .
 ## 配置先と登録
 
 - `workspace.base_path`は、ワークスペースルートからの相対パスまたは絶対パスで指定する。
+- `add`と`import`では既存または新しいグループ名を入力し、`clone`と`sync`では登録済みのグループ名を選ぶ。
+- `--group <名前>`を指定するとグループ選択の対話を省略できる。
+- グループが一つだけでも対話端末では名前を尋ね、入力を空のまま確定すると再入力を求める。
+- 次の例では、`tools/setup`の登録と同時に新しいグループ`setup`を作る。
+
+```text
+$ repvix import tools/setup
+Available groups: robot
+Group name (existing or new): setup
+```
+
 - `add --path apps`は、取得元から求めた名前の前に`apps/`を付けて配置先を登録する。
 - `add`で`--branch`を省略すると、取得元の既定ブランチを問い合わせる。
 - 次の例では、手元にあるリポジトリを取り込み、特定の登録だけを解除する。
 
 ```sh
 repvix init --base-path ../sources
-repvix import --regex '^apps/'
+repvix import --regex '^apps/' --group application
 repvix list
 repvix remove apps/frontend
 ```
@@ -60,9 +71,27 @@ repvix remove apps/frontend
 - `import`は各作業ツリーの`origin`と現在のブランチを読み取り、detached HEADの場合は`--branch`の指定を必要とする。
 - 解除後も作業ツリーはそのまま残り、`status`に定義外のリポジトリとして表示される。
 
+### 複数のディレクトリを一つのルートで管理する
+
+- 既存の作業ツリーを現在の場所で管理する場合は、共通の親ディレクトリで`workspace.base_path`を`.`に設定する。
+- 次の例では、新しいワークスペースを初期化し、`src/`配下を`robot`、セットアップ用の作業ツリーを`tools`として登録する。
+
+```sh
+repvix init --base-path .
+repvix import --regex '^src/' --group robot
+repvix import tools/setup --group tools
+repvix list
+repvix sync --group robot
+```
+
+- チームで共有するファイルはルートの`.repvix/manifests/default.yaml`である。
+- ワークスペース配下でコマンドを実行すると、最も近い`.repvix/manifests/`のあるルートの定義を使う。
+
 <a id="workspace-commands"></a>
 
 ## マニフェストの保存と再現
+
+- マニフェストの別名保存は全グループを対象とし、保存した構成は必要なグループから順にクローンできる。
 
 - テストが通った組み合わせを保存するには、対話端末で次のコマンドを実行する。
 
@@ -78,21 +107,21 @@ Pin all repositories to their current commits? [y/N]
 ```sh
 repvix manifest list
 repvix manifest checkout qa-pass
-repvix clone
+repvix clone --group application
 repvix status
 ```
 
-- 全登録先が未クローンで配置できる場合に限り、対話端末では次の確認が表示される。
+- 選択グループの全登録先が未クローンで配置できる場合に限り、対話端末では次の確認が表示される。
 
 ```text
 Roll back all new clones if any repository fails? [y/N]
 ```
 
 - `y`で完全回復を選ぶと、失敗時に今回のクローンをすべて取り消す。
-- Enterまたはオプションを省略した非対話環境では通常のクローンを行う。
-- 自動実行で完全回復を選ぶには`repvix clone --recover`を使う。
+- Enterまたは`--recover`を省略した非対話環境では通常のクローンを行う。
+- 自動実行で完全回復を選ぶには`repvix clone --group application --recover`を使う。
 - 自動実行では`repvix manifest export qa-pass --pin`で固定し、`--copy`で定義を複製する。
-- ブランチ追従の作業ツリーを取得元の新しい先端へ進めるには`repvix sync`を実行する。
+- ブランチ追従の作業ツリーを取得元の新しい先端へ進めるには`repvix sync --group application`を実行する。
 - `strict: true`では登録先や取得元の不一致があれば作業ツリーの変更前に停止する。
 
 <a id="bash-completion"></a>

@@ -18,10 +18,10 @@
 
 ## 初期状態
 
-- `repvix init --name example`で作成する`manifests/default.yaml`には、[マニフェスト形式v1](S001_data_structure.md#マニフェスト形式v1)の必須項目をすべて書き出す。
+- `repvix init --name example`で作成する`.repvix/manifests/default.yaml`には、[マニフェスト形式v2](S001_data_structure.md#マニフェスト形式v2)の必須項目をすべて書き出す。
 
 ```yaml
-version: 1
+version: 2
 strict: false
 workspace:
   name: example
@@ -36,7 +36,8 @@ version: 1
 active_manifest: default
 ```
 
-- 初期化時はローカルの選択状態とルート配下の作業ツリーの基準ディレクトリをルートの`.gitignore`に追記する。
+- 初期化時は`/.repvix/state.yaml`と、作業ツリーの基準ディレクトリがルート配下にある場合はそのパスをルートの`.gitignore`に追記する。
+- `.repvix/manifests/`はチームで共有するためGitの追跡対象に含める。
 
 ## 既存のワークスペースと失敗時の扱い
 

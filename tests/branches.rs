@@ -15,7 +15,7 @@ fn clone_prepares_explicit_and_remote_default_branches() {
         ("worker", "feature/local", None),
     ] {
         let remote = create_repository(&root.join("remotes"), name, branch);
-        let mut args = vec!["add", remote.to_str().unwrap()];
+        let mut args = vec!["add", "--group", "fleet", remote.to_str().unwrap()];
         if let Some(flag) = flag {
             args.extend([flag, branch]);
         }
@@ -26,7 +26,7 @@ fn clone_prepares_explicit_and_remote_default_branches() {
     assert_eq!(config.repos[1].revision.branch.as_str(), "develop");
     assert_eq!(config.repos[2].revision.branch, "main");
 
-    successful(repvix(root, &["clone"]));
+    successful(repvix(root, &["clone", "--group", "fleet"]));
     for (name, branch) in [
         ("api", "release/next"),
         ("web", "develop"),
@@ -51,7 +51,11 @@ fn clone_prepares_explicit_and_remote_default_branches() {
     let worker = root.join("repos/worker");
     git(&worker, &["checkout", "feature/local"]);
     fs::write(worker.join("tracked.txt"), "local edits\n").unwrap();
-    assert!(!repvix(root, &["clone"]).status.success());
+    assert!(
+        !repvix(root, &["clone", "--group", "fleet"])
+            .status
+            .success()
+    );
     assert_eq!(git(&worker, &["branch", "--show-current"]), "feature/local");
     assert_eq!(
         fs::read_to_string(worker.join("tracked.txt")).unwrap(),
@@ -65,8 +69,11 @@ fn clone_switches_existing_branches_without_overwriting_conflicting_changes() {
     let root = directory.path();
     let api_remote = create_repository(&root.join("remotes"), "api", "release/next");
     successful(repvix(root, &["init"]));
-    successful(repvix(root, &["add", api_remote.to_str().unwrap()]));
-    successful(repvix(root, &["clone"]));
+    successful(repvix(
+        root,
+        &["add", "--group", "fleet", api_remote.to_str().unwrap()],
+    ));
+    successful(repvix(root, &["clone", "--group", "fleet"]));
 
     let mut config = Manifest::load(root, "default").unwrap();
     config.repos[0].revision.branch = "release/next".into();
@@ -77,9 +84,16 @@ fn clone_switches_existing_branches_without_overwriting_conflicting_changes() {
     let web_remote = create_repository(&root.join("remotes"), "web", "develop");
     successful(repvix(
         root,
-        &["add", web_remote.to_str().unwrap(), "--branch", "develop"],
+        &[
+            "add",
+            "--group",
+            "fleet",
+            web_remote.to_str().unwrap(),
+            "--branch",
+            "develop",
+        ],
     ));
-    let failed = repvix(root, &["clone"]);
+    let failed = repvix(root, &["clone", "--group", "fleet"]);
     assert!(!failed.status.success());
     assert!(String::from_utf8_lossy(&failed.stderr).contains("one or more repositories failed"));
     assert_eq!(git(&api, &["branch", "--show-current"]), "main");
@@ -94,7 +108,7 @@ fn clone_switches_existing_branches_without_overwriting_conflicting_changes() {
 
     fs::write(api.join("tracked.txt"), "main\n").unwrap();
     fs::write(api.join("notes.txt"), "keep this untracked file\n").unwrap();
-    successful(repvix(root, &["clone"]));
+    successful(repvix(root, &["clone", "--group", "fleet"]));
     assert_eq!(git(&api, &["branch", "--show-current"]), "release/next");
     assert_eq!(
         git(&api, &["rev-parse", "--abbrev-ref", "@{upstream}"]),
@@ -115,11 +129,18 @@ fn clone_reports_missing_branches_and_continues_with_other_repositories() {
         let remote = create_repository(&root.join("remotes"), name, "develop");
         successful(repvix(
             root,
-            &["add", remote.to_str().unwrap(), "--branch", branch],
+            &[
+                "add",
+                "--group",
+                "fleet",
+                remote.to_str().unwrap(),
+                "--branch",
+                branch,
+            ],
         ));
     }
 
-    let failed = repvix(root, &["clone"]);
+    let failed = repvix(root, &["clone", "--group", "fleet"]);
     assert!(!failed.status.success());
     assert!(String::from_utf8_lossy(&failed.stderr).contains("one or more repositories failed"));
     assert!(String::from_utf8_lossy(&failed.stderr).contains("missing"));
@@ -148,7 +169,7 @@ fn import_records_current_branches_and_allows_explicit_overrides() {
         );
         git(&repository, &["checkout", branch]);
     }
-    successful(repvix(root, &["import", "repos/api"]));
+    successful(repvix(root, &["import", "--group", "fleet", "repos/api"]));
     assert_eq!(
         Manifest::load(root, "default").unwrap().repos[0]
             .revision
@@ -157,14 +178,17 @@ fn import_records_current_branches_and_allows_explicit_overrides() {
         "release/next"
     );
 
-    successful(repvix(root, &["import", "--regex", ".*"]));
+    successful(repvix(
+        root,
+        &["import", "--group", "fleet", "--regex", ".*"],
+    ));
     let config = Manifest::load(root, "default").unwrap();
     assert_eq!(config.repos[0].revision.branch.as_str(), "release/next");
     assert_eq!(config.repos[1].revision.branch.as_str(), "develop");
 
     let api = root.join("repos/api");
     git(&api, &["checkout", "main"]);
-    successful(repvix(root, &["import", "repos/api"]));
+    successful(repvix(root, &["import", "--group", "fleet", "repos/api"]));
     assert_eq!(
         Manifest::load(root, "default").unwrap().repos[0]
             .revision
@@ -177,6 +201,8 @@ fn import_records_current_branches_and_allows_explicit_overrides() {
         root,
         &[
             "import",
+            "--group",
+            "fleet",
             "repos/api",
             "repos/web",
             "--branch",
@@ -196,7 +222,10 @@ fn import_records_current_branches_and_allows_explicit_overrides() {
         "develop"
     );
 
-    successful(repvix(root, &["import", "--regex", ".*", "-b", "main"]));
+    successful(repvix(
+        root,
+        &["import", "--group", "fleet", "--regex", ".*", "-b", "main"],
+    ));
     assert!(
         Manifest::load(root, "default")
             .unwrap()
@@ -217,17 +246,27 @@ fn detached_import_requires_a_branch_without_changing_head_or_configuration() {
         &["remote", "add", "origin", "https://example.com/api.git"],
     );
     git(&api, &["checkout", "--detach"]);
-    let before = fs::read(root.join("manifests/default.yaml")).unwrap();
+    let before = fs::read(root.join(".repvix/manifests/default.yaml")).unwrap();
 
-    let failed = repvix(root, &["import", "repos/api"]);
+    let failed = repvix(root, &["import", "--group", "fleet", "repos/api"]);
     assert!(!failed.status.success());
     assert!(String::from_utf8_lossy(&failed.stderr).contains("detached HEAD"));
     assert_eq!(
-        fs::read(root.join("manifests/default.yaml")).unwrap(),
+        fs::read(root.join(".repvix/manifests/default.yaml")).unwrap(),
         before
     );
 
-    successful(repvix(root, &["import", "repos/api", "-b", "release/next"]));
+    successful(repvix(
+        root,
+        &[
+            "import",
+            "--group",
+            "fleet",
+            "repos/api",
+            "-b",
+            "release/next",
+        ],
+    ));
     assert_eq!(
         Manifest::load(root, "default").unwrap().repos[0]
             .revision
@@ -243,7 +282,7 @@ fn invalid_branches_do_not_change_configuration() {
     let directory = tempdir().unwrap();
     let root = directory.path();
     successful(repvix(root, &["init"]));
-    let before = fs::read(root.join("manifests/default.yaml")).unwrap();
+    let before = fs::read(root.join(".repvix/manifests/default.yaml")).unwrap();
     for branch in [
         "", " ", "-bad", "HEAD", "bad name", "a..b", "a@{b}", "/main", "main/", "a//b", "a.lock",
         ".hidden", "a.", "a:b",
@@ -252,6 +291,8 @@ fn invalid_branches_do_not_change_configuration() {
             root,
             &[
                 "add",
+                "--group",
+                "fleet",
                 "https://example.com/api.git",
                 &format!("--branch={branch}"),
             ],
@@ -259,7 +300,7 @@ fn invalid_branches_do_not_change_configuration() {
         assert!(!failed.status.success(), "accepted {branch:?}");
         assert!(String::from_utf8_lossy(&failed.stderr).contains("invalid repository branch"));
         assert_eq!(
-            fs::read(root.join("manifests/default.yaml")).unwrap(),
+            fs::read(root.join(".repvix/manifests/default.yaml")).unwrap(),
             before
         );
     }

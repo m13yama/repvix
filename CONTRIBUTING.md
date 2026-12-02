@@ -26,15 +26,15 @@ python3 -m unittest discover -s tests -p 'test_install.py' -v
 - ワークフローはすべての配布ファイルをドラフトにアップロードしてから公開する。
 - プレリリース接尾辞のあるタグはプレリリースとして公開され、インストーラーの`--version`で指定できる。
 
-1. `Cargo.toml`のパッケージバージョンを公開する値（例は`2.0.0`）に更新する。
+1. `Cargo.toml`のパッケージバージョンを公開する値（例は`3.0.0`）に更新する。
 2. `cargo check`を実行して`Cargo.lock`を更新する。
 3. 更新したファイルをインストーラーとワークフローとともにコミットする。
 4. 次の例のようにコミットと対応するタグをプッシュする。
 
 ```sh
 git push origin main
-git tag -a v2.0.0 -m "Release v2.0.0"
-git push origin v2.0.0
+git tag -a v3.0.0 -m "Release v3.0.0"
+git push origin v3.0.0
 ```
 
 - タグ名は`Cargo.toml`のパッケージバージョンの先頭に`v`を付けた値と完全に一致させる。
