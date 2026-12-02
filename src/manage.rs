@@ -1,6 +1,8 @@
 use crate::cli::{confirm, interactive};
 use crate::git::{Location, changes, head, location};
-use crate::manifest::{Manifest, Repository, definition, select, selection, valid_name};
+use crate::manifest::{
+    MANIFESTS_DIR, Manifest, Repository, definition, select, selection, valid_name,
+};
 use crate::{Error, Result};
 use std::fs;
 use std::path::Path;
@@ -8,7 +10,7 @@ use std::path::Path;
 pub fn list(root: &Path) -> Result<()> {
     let active = selection(root)?;
     let mut names = Vec::new();
-    for entry in fs::read_dir(root.join("manifests"))? {
+    for entry in fs::read_dir(root.join(MANIFESTS_DIR))? {
         let path = entry?.path();
         if path.extension().is_some_and(|e| e == "yaml") && path.is_file() {
             if let Some(name) = path

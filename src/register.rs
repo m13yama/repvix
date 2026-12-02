@@ -9,6 +9,7 @@ pub fn add(
     root: &Path,
     name: &str,
     manifest: &mut Manifest,
+    group: String,
     url: String,
     parent: Option<String>,
     branch: Option<String>,
@@ -34,6 +35,7 @@ pub fn add(
         None => default_branch(root, &url)?,
     };
     let repo = Repository {
+        group,
         destination,
         url,
         revision: Revision {
@@ -53,6 +55,7 @@ fn pattern(regex: &str) -> Result<Regex> {
 }
 
 fn import_one(
+    group: &str,
     base: &Path,
     path: &Path,
     url: Option<&str>,
@@ -93,6 +96,7 @@ fn import_one(
         .map_or("HEAD", |r| &r.revision.commit)
         .to_owned();
     let repo = Repository {
+        group: group.to_owned(),
         destination,
         url,
         revision: Revision { branch, commit },
@@ -107,15 +111,26 @@ fn import_one(
     }
 }
 
+pub struct ImportOptions {
+    pub paths: Vec<PathBuf>,
+    pub regex: Option<String>,
+    pub url: Option<String>,
+    pub branch: Option<String>,
+}
+
 pub fn import(
     root: &Path,
     name: &str,
     manifest: &mut Manifest,
-    mut paths: Vec<PathBuf>,
-    regex: Option<String>,
-    url: Option<String>,
-    branch: Option<String>,
+    group: &str,
+    options: ImportOptions,
 ) -> Result<()> {
+    let ImportOptions {
+        mut paths,
+        regex,
+        url,
+        branch,
+    } = options;
     if url.is_some() && paths.len() != 1 {
         return Err(Error::Usage("--url requires exactly one path".into()));
     }
@@ -138,6 +153,7 @@ pub fn import(
     let mut success = 0;
     for path in &paths {
         match import_one(
+            group,
             &base,
             path,
             url.as_deref(),

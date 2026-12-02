@@ -218,6 +218,7 @@ pub fn list(manifest: &Manifest) -> Result<()> {
         .map(|repo| {
             [
                 TableCell::new(&repo.destination, CellStyle::Accent),
+                TableCell::plain(&repo.group),
                 TableCell::plain(&repo.revision.branch),
                 TableCell::plain(&repo.revision.commit),
                 TableCell::new(&repo.url, CellStyle::Muted),
@@ -226,7 +227,7 @@ pub fn list(manifest: &Manifest) -> Result<()> {
         .collect::<Vec<_>>();
     write_table(
         &mut io::stdout().lock(),
-        ["DESTINATION", "BRANCH", "COMMIT", "REMOTE"],
+        ["DESTINATION", "GROUP", "BRANCH", "COMMIT", "REMOTE"],
         &rows,
         color(),
     )
@@ -300,16 +301,18 @@ pub fn status(root: &Path, manifest: &Manifest) -> Result<()> {
         *counts.entry(category.to_owned()).or_insert(0usize) += 1;
         rows.push([
             TableCell::new(&repo.destination, CellStyle::Accent),
+            TableCell::plain(&repo.group),
             TableCell::plain(summary.display_branch()),
             TableCell::plain(summary.display_sync()),
             TableCell::new(state, style),
             TableCell::plain(summary.display_changes()),
         ]);
     }
-    for path in extras(root, manifest)? {
+    for path in extras(root, manifest, None)? {
         *counts.entry("unregistered".into()).or_default() += 1;
         rows.push([
             TableCell::new(path, CellStyle::Accent),
+            TableCell::plain("-"),
             TableCell::plain("-"),
             TableCell::plain("-"),
             TableCell::new("unregistered", CellStyle::Warning),
@@ -318,7 +321,7 @@ pub fn status(root: &Path, manifest: &Manifest) -> Result<()> {
     }
     write_table(
         &mut io::stdout().lock(),
-        ["DESTINATION", "BRANCH", "SYNC", "STATE", "CHANGES"],
+        ["DESTINATION", "GROUP", "BRANCH", "SYNC", "STATE", "CHANGES"],
         &rows,
         color(),
     )?;

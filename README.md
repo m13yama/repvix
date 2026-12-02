@@ -9,7 +9,7 @@
 [![MITライセンス](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 - repvixは、複数のGitリポジトリを一つのワークスペースとして管理するRust製のCLIである。
-- リポジトリをクローンし、それぞれに指定したブランチを準備する。
+- リポジトリを用途別のグループに登録し、グループ単位でクローン・同期する。
 - ワークスペース全体の変更状況を一覧できる。
 - 選択中のマニフェストに従い、各作業ツリーを指定ブランチの先端または固定コミットにそろえる。
 - 初めて使う場合は、[インストール](#install)の後に[ワークスペースの作成例](#quick-start)を参照する。
@@ -48,6 +48,7 @@ cargo install --locked --path .
 
 ## 使い始める
 
+- 以下の手順はrepvix v3.0.0以降に対応する。
 - 公開リポジトリのbatとfdでワークスペースを作成する例である。
 - URLは利用したいリポジトリのものに置き換えられる。
 
@@ -56,19 +57,20 @@ mkdir my-workspace
 cd my-workspace
 
 repvix init
-repvix add https://github.com/sharkdp/bat.git
-repvix add https://github.com/sharkdp/fd.git
-repvix clone
+repvix add https://github.com/sharkdp/bat.git --group tools
+repvix add https://github.com/sharkdp/fd.git --group tools
+repvix clone --group tools
 repvix status
 ```
 
-- この手順で`manifests/default.yaml`が作成され、各リポジトリが`repos/bat`と`repos/fd`に配置される。
+- `add`・`import`・`clone`・`sync`は対話端末でグループ名を尋ね、スクリプトでは`--group <名前>`で指定する。
+- この手順で`.repvix/manifests/default.yaml`が作成され、各リポジトリが`repos/bat`と`repos/fd`に配置される。
 - ワークスペースのコマンドは、このディレクトリとその配下で実行できる。
 - 既存のローカルリポジトリをまとめて登録する場合は、新しいワークスペースのルートで、リポジトリ群の親ディレクトリを指定する。
 
 ```sh
 repvix init --base-path /path/to/existing/repos
-repvix import --regex '.*'
+repvix import --regex '.*' --group tools
 ```
 
 - `import`は各リポジトリの`origin`のURLと現在のブランチを記録する。
@@ -81,14 +83,14 @@ repvix import --regex '.*'
 | コマンド | 動作 |
 | --- | --- |
 | `repvix init` | 空の`default`マニフェストを作成して選択する。 |
-| `repvix add <URL>` | 取得元と配置先、追従するブランチを登録する。 |
-| `repvix import <パス>…` | 既存の作業ツリーを登録する。 |
+| `repvix add <URL> [--group <名前>]` | 取得元と配置先、追従するブランチを登録する。 |
+| `repvix import <パス>… [--group <名前>]` | 既存の作業ツリーを登録する。 |
 | `repvix remove <名前または配置先>…` | 選択中の定義から登録を解除し、作業ツリーを保持する。 |
 | `repvix list` | 未クローンのリポジトリを含む登録一覧を表示する。 |
 | `repvix status` | 定義と手元の作業ツリーを比較し、差分と変更状況を表示する。 |
-| `repvix clone` | 未取得のリポジトリをクローンし、既存分も含めて指定リビジョンにそろえる。 |
-| `repvix clone --recover` | 全登録先が未クローンの場合に全件を準備し、失敗時は今回のクローンを取り消す。 |
-| `repvix sync` | 既存の作業ツリーを指定ブランチの新しい先端または固定コミットにそろえる。 |
+| `repvix clone [--group <名前>]` | 未取得のリポジトリをクローンし、既存分も含めて指定リビジョンにそろえる。 |
+| `repvix clone --recover [--group <名前>]` | 選択グループの全登録先が未クローンの場合に全件を準備し、失敗時は今回のクローンを取り消す。 |
+| `repvix sync [--group <名前>]` | 既存の作業ツリーを指定ブランチの新しい先端または固定コミットにそろえる。 |
 | `repvix manifest list` | マニフェストを一覧表示し、選択中の名前に印を付ける。 |
 | `repvix manifest checkout <名前>` | 以後の操作で使うマニフェストを選択する。 |
 | `repvix manifest export <新しい名前>` | 対話で保存方式を選ぶ。確認を省く場合は`--pin`でコミットを固定し、`--copy`で定義を複製する。 |
@@ -98,7 +100,8 @@ repvix import --regex '.*'
 
 ## 設定
 
-- 共有する定義は`manifests/<名前>.yaml`に、ローカルで選択中の名前は`.repvix/state.yaml`に保存する。
+- 共有する定義は`.repvix/manifests/<名前>.yaml`に、ローカルで選択中の名前は`.repvix/state.yaml`に保存する。
+- 各登録の`group`には、そのリポジトリが所属するグループ名を指定する。
 - `revision.branch`にブランチ名を、`revision.commit`に`HEAD`または完全なコミットIDを指定する。
 - `strict`を含む必須項目と記載例は[データ構造の仕様](docs/S001_data_structure.md)に定める。
 - マニフェストの選択、別名保存、完全回復の手順は[利用ガイド](docs/guide.md#workspace-commands)に記載している。

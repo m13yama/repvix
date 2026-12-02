@@ -263,7 +263,7 @@ fn publish(stage: TempDir, base: &Path, destination: &Path) -> Result<()> {
         .map_err(|e| Error::io(format!("cannot place {}", destination.display()), e.into()))
 }
 
-pub fn run(root: &Path, manifest: &Manifest, op: Operation) -> Result<()> {
+pub fn run(root: &Path, manifest: &Manifest, group: &str, op: Operation) -> Result<()> {
     if manifest.repos.is_empty() {
         return Err(Error::Usage("no repositories registered".into()));
     }
@@ -271,12 +271,17 @@ pub fn run(root: &Path, manifest: &Manifest, op: Operation) -> Result<()> {
     let mut failed = false;
     let mut eligible = Vec::new();
     let mut skipped = 0;
-    for path in extras(root, manifest)? {
+    for path in extras(root, manifest, Some(group))? {
         eprintln!("warning: {path}: unregistered worktree, skipped");
         skipped += 1;
         failed |= manifest.strict;
     }
-    for repo in &manifest.repos {
+    let targets: Vec<_> = manifest
+        .repos
+        .iter()
+        .filter(|repo| repo.group == group)
+        .collect();
+    for &repo in &targets {
         let state = location(root, &base, repo)?;
         let reason = match state {
             Location::Matching => None,
@@ -304,12 +309,12 @@ pub fn run(root: &Path, manifest: &Manifest, op: Operation) -> Result<()> {
     if eligible.is_empty() {
         return Err(Error::Operation("no eligible repositories".into()));
     }
-    let all_missing = eligible.len() == manifest.repos.len()
+    let all_missing = eligible.len() == targets.len()
         && eligible.iter().all(|(_, s)| matches!(s, Location::Missing));
     let recover = match op {
         Operation::Clone { recover: true } if !all_missing => {
             return Err(Error::Usage(
-                "--recover requires every registered destination to be absent and available".into(),
+                "--recover requires every destination in the selected group to be absent and available".into(),
             ));
         }
         Operation::Clone { recover: true } => true,

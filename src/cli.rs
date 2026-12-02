@@ -1,8 +1,9 @@
-use crate::manifest::{Manifest, find_workspace, init, selection};
+use crate::manifest::{Manifest, find_workspace, init, selection, valid_name};
 use crate::worktree::{self, Operation};
 use crate::{Error, Result, display, manage, register};
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 use rustix::fs::{FlockOperation, flock};
+use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::{self, IsTerminal, Write};
 use std::path::PathBuf;
@@ -29,6 +30,8 @@ enum Command {
     },
     /// Register a remote or local repository in the selected manifest.
     Add {
+        #[command(flatten)]
+        group: GroupArg,
         url: String,
         /// Parent directory below the workspace base path.
         #[arg(long)]
@@ -38,6 +41,8 @@ enum Command {
     },
     /// Register existing Git worktrees below the base path.
     Import {
+        #[command(flatten)]
+        group: GroupArg,
         #[arg(num_args=1.., required_unless_present="regex", conflicts_with="regex")]
         repositories: Vec<PathBuf>,
         #[arg(long, conflicts_with = "regex")]
@@ -56,12 +61,17 @@ enum Command {
     },
     /// Prepare missing and existing worktrees at their declared revisions.
     Clone {
-        /// Require every destination to be free and roll back all new clones on failure.
+        #[command(flatten)]
+        group: GroupArg,
+        /// Require every destination in the group to be free and roll back new clones on failure.
         #[arg(long)]
         recover: bool,
     },
     /// Update existing worktrees to their declared revisions.
-    Sync,
+    Sync {
+        #[command(flatten)]
+        group: GroupArg,
+    },
     /// List repositories from the selected manifest.
     List,
     /// Compare local worktrees with the selected manifest.
@@ -76,6 +86,63 @@ enum Command {
         #[arg(value_enum)]
         shell: Shell,
     },
+}
+
+#[derive(Args)]
+struct GroupArg {
+    /// Use this group without prompting. Required outside an interactive terminal.
+    #[arg(long, value_name = "NAME")]
+    group: Option<String>,
+}
+
+#[derive(Clone, Copy)]
+enum GroupUse {
+    Register,
+    Operate,
+}
+
+impl GroupArg {
+    fn select(self, manifest: &Manifest, usage: GroupUse) -> Result<String> {
+        let names: BTreeSet<_> = manifest.repos.iter().map(|r| r.group.as_str()).collect();
+        if matches!(usage, GroupUse::Operate) && names.is_empty() {
+            return Err(Error::Usage("no groups registered".into()));
+        }
+        let validate = |name: &str| -> Result<()> {
+            if !valid_name(name) {
+                return Err(Error::Usage(format!("invalid group name: {name:?}")));
+            }
+            if matches!(usage, GroupUse::Operate) && !names.contains(name) {
+                return Err(Error::Usage(format!("unknown group: {name}")));
+            }
+            Ok(())
+        };
+        if let Some(name) = self.group {
+            validate(&name)?;
+            return Ok(name);
+        }
+        if !interactive() {
+            return Err(Error::Usage(
+                "use --group <NAME> outside an interactive terminal".into(),
+            ));
+        }
+        if !names.is_empty() {
+            eprintln!(
+                "Available groups: {}",
+                names.iter().copied().collect::<Vec<_>>().join(", ")
+            );
+        }
+        let prompt = match usage {
+            GroupUse::Register => "Group name (existing or new): ",
+            GroupUse::Operate => "Group name: ",
+        };
+        loop {
+            let name = read_answer(prompt)?;
+            match validate(&name) {
+                Ok(()) => return Ok(name),
+                Err(e) => eprintln!("{e}"),
+            }
+        }
+    }
 }
 
 #[derive(Subcommand)]
@@ -105,15 +172,20 @@ pub(crate) fn interactive() -> bool {
     io::stdin().is_terminal()
 }
 
+fn read_answer(prompt: &str) -> Result<String> {
+    eprint!("{prompt}");
+    io::stderr().flush()?;
+    let mut answer = String::new();
+    if io::stdin().read_line(&mut answer)? == 0 {
+        return Err(Error::Usage("input ended before a choice was made".into()));
+    }
+    Ok(answer.trim().to_owned())
+}
+
 pub(crate) fn confirm(prompt: &str) -> Result<bool> {
+    let prompt = format!("{prompt} [y/N] ");
     loop {
-        eprint!("{prompt} [y/N] ");
-        io::stderr().flush()?;
-        let mut answer = String::new();
-        if io::stdin().read_line(&mut answer)? == 0 {
-            return Err(Error::Usage("input ended before a choice was made".into()));
-        }
-        match answer.trim().to_ascii_lowercase().as_str() {
+        match read_answer(&prompt)?.to_ascii_lowercase().as_str() {
             "y" => return Ok(true),
             "n" | "" => return Ok(false),
             _ => eprintln!("Enter y or n."),
@@ -163,23 +235,43 @@ pub fn run() -> Result<()> {
             })?;
             let mut manifest = Manifest::load(root, &name)?;
             match command {
-                Command::Add { url, path, branch } => {
-                    register::add(root, &name, &mut manifest, url, path, branch)
+                Command::Add {
+                    url,
+                    path,
+                    branch,
+                    group,
+                } => {
+                    let group = group.select(&manifest, GroupUse::Register)?;
+                    register::add(root, &name, &mut manifest, group, url, path, branch)
                 }
                 Command::Import {
+                    group,
                     repositories,
                     regex,
                     url,
                     branch,
-                } => register::import(root, &name, &mut manifest, repositories, regex, url, branch),
+                } => {
+                    let group = group.select(&manifest, GroupUse::Register)?;
+                    let options = register::ImportOptions {
+                        paths: repositories,
+                        regex,
+                        url,
+                        branch,
+                    };
+                    register::import(root, &name, &mut manifest, &group, options)
+                }
                 Command::Remove {
                     repositories,
                     regex,
                 } => register::remove(root, &name, &mut manifest, repositories, regex),
-                Command::Clone { recover } => {
-                    worktree::run(root, &manifest, Operation::Clone { recover })
+                Command::Clone { recover, group } => {
+                    let group = group.select(&manifest, GroupUse::Operate)?;
+                    worktree::run(root, &manifest, &group, Operation::Clone { recover })
                 }
-                Command::Sync => worktree::run(root, &manifest, Operation::Sync),
+                Command::Sync { group } => {
+                    let group = group.select(&manifest, GroupUse::Operate)?;
+                    worktree::run(root, &manifest, &group, Operation::Sync)
+                }
                 Command::List => display::list(&manifest),
                 Command::Status => display::status(root, &manifest),
                 Command::Manifest {

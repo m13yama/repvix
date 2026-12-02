@@ -1,5 +1,6 @@
 use crate::manifest::Repository;
 use crate::{Error, Result};
+use std::collections::HashSet;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -92,25 +93,34 @@ pub fn changes(path: &Path) -> Result<String> {
 }
 
 pub fn discover(base: &Path) -> Result<Vec<PathBuf>> {
+    discover_except(base, &HashSet::new())
+}
+
+fn discover_except(base: &Path, excluded: &HashSet<PathBuf>) -> Result<Vec<PathBuf>> {
     let mut repos = Vec::new();
     if base.try_exists()? {
-        scan(base, &mut repos)?;
+        scan(base, excluded, &mut repos)?;
     }
     repos.sort();
     Ok(repos)
 }
 
-fn scan(dir: &Path, repos: &mut Vec<PathBuf>) -> Result<()> {
+fn scan(dir: &Path, excluded: &HashSet<PathBuf>, repos: &mut Vec<PathBuf>) -> Result<()> {
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
-        if !entry.file_type()?.is_dir() || entry.file_name() == ".git" {
+        if !entry.file_type()?.is_dir()
+            || (entry.file_name() == ".git" || entry.file_name() == ".repvix")
+        {
             continue;
         }
         let path = entry.path();
+        if excluded.contains(&path) {
+            continue;
+        }
         if is_tree(&path) {
             repos.push(path.clone());
         }
-        scan(&path, repos)?;
+        scan(&path, excluded, repos)?;
     }
     Ok(())
 }
@@ -143,14 +153,24 @@ pub fn location(root: &Path, base: &Path, repo: &Repository) -> Result<Location>
     })
 }
 
-pub fn extras(root: &Path, manifest: &crate::manifest::Manifest) -> Result<Vec<String>> {
+pub fn extras(
+    root: &Path,
+    manifest: &crate::manifest::Manifest,
+    group: Option<&str>,
+) -> Result<Vec<String>> {
     let base = manifest.base(root);
-    let known: std::collections::HashSet<_> = manifest
+    let known: HashSet<_> = manifest
         .repos
         .iter()
         .map(|r| base.join(&r.destination))
         .collect();
-    discover(&base)?
+    let excluded = manifest
+        .repos
+        .iter()
+        .filter(|r| group.is_some_and(|g| g != r.group))
+        .map(|r| base.join(&r.destination))
+        .collect();
+    discover_except(&base, &excluded)?
         .into_iter()
         .filter(|p| !known.contains(p))
         .map(|p| Ok(path_str(p.strip_prefix(&base).expect("discovered inside base"))?.to_owned()))

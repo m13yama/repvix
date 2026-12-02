@@ -6,6 +6,10 @@ use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use tempfile::NamedTempFile;
 
+pub(crate) const MANIFESTS_DIR: &str = ".repvix/manifests";
+const STATE_FILE: &str = ".repvix/state.yaml";
+const MANIFEST_VERSION: u32 = 2;
+
 pub fn repo_name(url: &str) -> Result<String> {
     let trimmed = url.trim().trim_end_matches('/');
     let basename = trimmed.rsplit(['/', ':']).next().unwrap_or("");
@@ -68,6 +72,7 @@ pub struct Workspace {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Repository {
+    pub group: String,
     pub destination: String,
     pub url: String,
     pub revision: Revision,
@@ -114,7 +119,7 @@ pub fn definition(root: &Path, name: &str) -> Result<PathBuf> {
     if !valid_name(name) {
         return Err(Error::Usage(format!("invalid manifest name: {name:?}")));
     }
-    Ok(root.join("manifests").join(format!("{name}.yaml")))
+    Ok(root.join(MANIFESTS_DIR).join(format!("{name}.yaml")))
 }
 
 fn read_yaml<T: DeserializeOwned>(path: &Path) -> Result<T> {
@@ -152,7 +157,7 @@ fn write_file(path: &Path, contents: &str, create: bool) -> Result<()> {
 }
 
 pub fn selection(root: &Path) -> Result<Option<String>> {
-    let state: State = match read_yaml(&root.join(".repvix/state.yaml")) {
+    let state: State = match read_yaml(&root.join(STATE_FILE)) {
         Err(Error::Io { source, .. }) if source.kind() == ErrorKind::NotFound => return Ok(None),
         result => result?,
     };
@@ -174,11 +179,17 @@ pub fn select(root: &Path, name: &str, create: bool) -> Result<()> {
         version: 1,
         active_manifest: Some(name.into()),
     };
-    write_file(&root.join(".repvix/state.yaml"), &yaml(&state)?, create)
+    write_file(&root.join(STATE_FILE), &yaml(&state)?, create)
 }
 
 impl Repository {
     pub fn validate(&self) -> Result<()> {
+        if !valid_name(&self.group) {
+            return Err(Error::Config(format!(
+                "invalid group name: {:?}",
+                self.group
+            )));
+        }
         if self.url.trim().is_empty()
             || self.url.contains(char::is_control)
             || self.destination.contains(['\\', '\0'])
@@ -215,7 +226,7 @@ impl Manifest {
     }
 
     pub fn validate(&self) -> Result<()> {
-        if self.version != 1
+        if self.version != MANIFEST_VERSION
             || self.workspace.name.trim().is_empty()
             || self.workspace.base_path.trim().is_empty()
         {
@@ -268,7 +279,7 @@ impl Manifest {
 pub fn find_workspace(start: &Path) -> Result<&Path> {
     start
         .ancestors()
-        .find(|p| p.join("manifests").is_dir() || p.join(".repvix/state.yaml").is_file())
+        .find(|p| p.join(MANIFESTS_DIR).is_dir())
         .ok_or_else(|| Error::Usage("not in a repvix workspace".into()))
 }
 
@@ -279,9 +290,9 @@ fn ignore_local_files(root: &Path, base: &Path) -> Result<()> {
         Err(e) if e.kind() == ErrorKind::NotFound => String::new(),
         Err(e) => return Err(Error::io(path.display().to_string(), e)),
     };
-    let mut entries = vec!["/.repvix/".to_string()];
+    let mut entries = vec![format!("/{STATE_FILE}")];
     if let Ok(relative) = base.canonicalize()?.strip_prefix(root) {
-        if !relative.as_os_str().is_empty() && !relative.starts_with("manifests") {
+        if !relative.as_os_str().is_empty() && !Path::new(MANIFESTS_DIR).starts_with(relative) {
             let pattern = relative.to_string_lossy();
             if !pattern.contains(['\n', '\r']) {
                 let mut escaped = String::new();
@@ -312,8 +323,8 @@ fn ignore_local_files(root: &Path, base: &Path) -> Result<()> {
 }
 
 pub fn init(root: &Path, name: Option<String>, base_path: String) -> Result<()> {
-    let dir = root.join("manifests");
-    if root.join(".repvix/state.yaml").symlink_metadata().is_ok()
+    let dir = root.join(MANIFESTS_DIR);
+    if root.join(STATE_FILE).symlink_metadata().is_ok()
         || (dir.is_dir()
             && fs::read_dir(&dir)?
                 .collect::<std::io::Result<Vec<_>>>()?
@@ -329,7 +340,7 @@ pub fn init(root: &Path, name: Option<String>, base_path: String) -> Result<()> 
             .into()
     });
     let manifest = Manifest {
-        version: 1,
+        version: MANIFEST_VERSION,
         strict: false,
         workspace: Workspace { name, base_path },
         repos: vec![],
@@ -342,7 +353,7 @@ pub fn init(root: &Path, name: Option<String>, base_path: String) -> Result<()> 
         return Err(error);
     }
     if let Err(error) = ignore_local_files(root, &manifest.base(root)) {
-        fs::remove_file(root.join(".repvix/state.yaml"))?;
+        fs::remove_file(root.join(STATE_FILE))?;
         fs::remove_file(definition(root, "default")?)?;
         return Err(error);
     }
