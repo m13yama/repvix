@@ -28,7 +28,7 @@ export PATH="$HOME/.local/bin:$PATH"
 
 ```sh
 curl -fsSL https://github.com/m13yama/repvix/releases/latest/download/install.sh \
-  | bash -s -- --version v1.2.0 --install-dir "$HOME/bin"
+  | bash -s -- --version v2.0.0 --install-dir "$HOME/bin"
 ```
 
 - バージョンと配置先は、`bash`の環境変数`REPVIX_VERSION`と`REPVIX_INSTALL_DIR`でも指定できる。
