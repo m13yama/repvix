@@ -1,9 +1,28 @@
-Generated with the built-in image_gen tool.
+repvixアイコンの生成指示（日本語訳）
 
-Use case: logo-brand
-Asset type: square icon for repvix, a Rust command-line tool that manages multiple Git repositories as one workspace; used at 128px in a GitHub README and as a small project avatar.
-Primary request: Create one original, minimal, memorable icon. Combine three repository nodes and their connecting branches into one strong V-shaped symbol, conveying multiple repositories managed together.
-Style/medium: flat vector-like graphic with crisp edges, bold simple geometry, balanced negative space, and a restrained high-contrast palette appropriate for a Rust developer tool. Take inspiration from the clarity and economy of established Rust CLI identities such as bat and fd, without copying their marks.
-Composition/framing: a single centered isolated symbol on a square canvas, generous even padding, readable silhouette at small sizes; all parts feel like one cohesive mark.
-Scene/backdrop: genuinely transparent background. Ensure the symbol remains legible on both white and dark GitHub backgrounds.
-Constraints: no text, no letters rendered as typography, no wordmark, no mascots, no Rust gear logo, no gradients, no shadows, no mockup, no border or app tile, no watermark. Return only the finished icon.
+- このアイコンは組み込みのimage_genツールで生成したものである。
+
+用途
+
+- 複数のGitリポジトリを一つのワークスペースとして管理するRust製CLI「repvix」のロゴである。
+- GitHubのREADMEでは128pxの正方形で表示し、小さなプロジェクトアバターにも使用する。
+
+図案
+
+- 三つのリポジトリを表す点と、それらを結ぶ枝で一つの力強いV字形を構成する。
+- 複数のリポジトリをまとめて管理するという意味が伝わる、簡潔で記憶に残る独自の印を一つ作る。
+- batやfdなどのRust製CLIのロゴを参考に、明快さと簡潔さを取り入れつつ独自の造形にする。
+
+描画と構図
+
+- 輪郭の鮮明な平面図形を使い、太く単純な幾何形状と余白のバランスを取る。
+- Rust開発者向けツールに合う、色数を抑えたコントラストの高い配色にする。
+- 正方形の中央に印を一つ置き、四辺に広く均等な余白を取る。
+- 全体を一つの印としてまとめ、縮小時にも輪郭を判別できるようにする。
+- 背景は透明とし、GitHubの白背景と暗色背景のどちらでも印を読み取れるようにする。
+
+出力条件
+
+- テキスト、書体で表現した文字、ワードマーク、マスコット、Rustの歯車ロゴは含めない。
+- グラデーション、影、モックアップ、外枠、アプリ用タイル、透かしは使わない。
+- 完成したアイコンだけを出力する。

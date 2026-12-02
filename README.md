@@ -1,51 +1,55 @@
 <p align="center">
-  <img src="assets/icon.png" width="128" height="128" alt="repvix icon: repository nodes connected in a V">
+  <img src="assets/icon.png" width="128" height="128" alt="複数のリポジトリをV字につないだrepvixのアイコン">
 </p>
 
 # repvix
 
-Manage multiple Git repositories as one workspace. A small CLI written in Rust,
-configured with a single `repvix.yaml`.
+[![ビルド](https://github.com/m13yama/repvix/actions/workflows/release.yml/badge.svg)](https://github.com/m13yama/repvix/actions/workflows/release.yml)
+[![リリース](https://img.shields.io/github/v/release/m13yama/repvix)](https://github.com/m13yama/repvix/releases)
+[![MITライセンス](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-[![Build](https://github.com/m13yama/repvix/actions/workflows/release.yml/badge.svg)](https://github.com/m13yama/repvix/actions/workflows/release.yml)
-[![Release](https://img.shields.io/github/v/release/m13yama/repvix)](https://github.com/m13yama/repvix/releases)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+- repvixは、複数のGitリポジトリを一つのワークスペースとして管理するRust製のCLIである。
+- リポジトリをクローンし、それぞれに指定したブランチを準備する。
+- ワークスペース全体の変更状況を一覧できる。
+- 選択中のマニフェストに従い、各作業ツリーを指定ブランチの先端または固定コミットにそろえる。
+- 初めて使う場合は、[インストール](#install)の後に[ワークスペースの作成例](#quick-start)を参照する。
+- 操作は[コマンド一覧](#commands)、詳しい設定は[利用ガイド](docs/guide.md)で確認できる。
+- [マニフェストの切り替え](#manifest-commands)では、操作に使う構成を名前で選べる。
 
-- Clone repositories and prepare a different branch for each one.
-- Check status, pull changes, and switch branches across your workspace.
-- Run a command in every repository, or save it as a reusable task.
+<a id="install"></a>
 
-[Install](#install) · [Quick start](#quick-start) · [Commands](#commands) · [Usage guide](docs/guide.md)
+## インストール
 
-## Install
-
-**Linux and macOS · x86_64 and ARM64**
+- LinuxとmacOSのx86_64およびARM64に対応する。
 
 ```sh
 curl -fsSL https://github.com/m13yama/repvix/releases/latest/download/install.sh | bash
 ```
 
-Installs a prebuilt binary to `~/.local/bin` and verifies its SHA-256 checksum.
-Requires Git, Bash, curl, tar, and `sha256sum` or `shasum`. No Rust or `sudo` needed.
-Run the same command to upgrade.
-
-If `repvix` is not found, add this to your shell profile:
+- インストーラーは配布バイナリのSHA-256チェックサムを検証し、`~/.local/bin`に配置する。
+- 実行にはGit、Bash、curl、tar、および`sha256sum`か`shasum`が必要である。
+- 配布バイナリのインストールにRustや`sudo`は不要である。
+- 更新時は同じコマンドを再実行する。
+- シェルが`repvix`を見つけられない場合は、シェルの設定ファイルに次の行を追加する。
 
 ```sh
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-To build from a local checkout with Rust 1.85 or newer:
+- ローカルのソースからビルドする場合は、Rust 1.85以降で次を実行する。
 
 ```sh
 cargo install --locked --path .
 ```
 
-See [installation options](docs/guide.md#install) for a specific version or custom directory.
+- バージョンや配置先を指定する手順は[利用ガイドのインストール節](docs/guide.md#install)に記載している。
 
-## Quick start
+<a id="quick-start"></a>
 
-Try a workspace with two public Rust projects, or substitute your own Git URLs:
+## 使い始める
+
+- 公開リポジトリのbatとfdでワークスペースを作成する例である。
+- URLは利用したいリポジトリのものに置き換えられる。
 
 ```sh
 mkdir my-workspace
@@ -58,60 +62,68 @@ repvix clone
 repvix status
 ```
 
-This creates `repvix.yaml` and clones into `repos/bat` and `repos/fd`.
-Run workspace commands from this directory or any of its subdirectories.
-
-Already have local repositories? Point a new workspace at their parent directory:
+- この手順で`manifests/default.yaml`が作成され、各リポジトリが`repos/bat`と`repos/fd`に配置される。
+- ワークスペースのコマンドは、このディレクトリとその配下で実行できる。
+- 既存のローカルリポジトリをまとめて登録する場合は、新しいワークスペースのルートで、リポジトリ群の親ディレクトリを指定する。
 
 ```sh
 repvix init --base-path /path/to/existing/repos
 repvix import --regex '.*'
 ```
 
-Run this alternative in a directory without an existing `repvix.yaml`.
-Import records each repository's origin URL and current branch.
+- `import`は各リポジトリの`origin`のURLと現在のブランチを記録する。
 
-## Commands
+<a id="commands"></a>
+<a id="manifest-commands"></a>
 
-| Command | What it does |
+## コマンド一覧
+
+| コマンド | 動作 |
 | --- | --- |
-| `repvix list` | Show configured repositories, paths, branches, and remotes |
-| `repvix status` | Show branches, local changes, and ahead/behind counts |
-| `repvix clone` | Clone missing repositories and switch to configured branches |
-| `repvix sync` | Run `git pull` in each repository; add `--rebase` to rebase |
-| `repvix branch feature/login` | Create and check out a branch in every repository |
-| `repvix checkout main` | Switch every repository to an existing branch |
-| `repvix exec -- cargo test` | Run a command in every repository |
-| `repvix remove bat` | Remove a configuration entry, keeping its files |
+| `repvix init` | 空の`default`マニフェストを作成して選択する。 |
+| `repvix add <URL>` | 取得元と配置先、追従するブランチを登録する。 |
+| `repvix import <パス>…` | 既存の作業ツリーを登録する。 |
+| `repvix remove <名前または配置先>…` | 選択中の定義から登録を解除し、作業ツリーを保持する。 |
+| `repvix list` | 未クローンのリポジトリを含む登録一覧を表示する。 |
+| `repvix status` | 定義と手元の作業ツリーを比較し、差分と変更状況を表示する。 |
+| `repvix clone` | 未取得のリポジトリをクローンし、既存分も含めて指定リビジョンにそろえる。 |
+| `repvix clone --recover` | 全登録先が未クローンの場合に全件を準備し、失敗時は今回のクローンを取り消す。 |
+| `repvix sync` | 既存の作業ツリーを指定ブランチの新しい先端または固定コミットにそろえる。 |
+| `repvix manifest list` | マニフェストを一覧表示し、選択中の名前に印を付ける。 |
+| `repvix manifest checkout <名前>` | 以後の操作で使うマニフェストを選択する。 |
+| `repvix manifest export <新しい名前>` | 対話で保存方式を選ぶ。確認を省く場合は`--pin`でコミットを固定し、`--copy`で定義を複製する。 |
+| `repvix completions bash` | Bash用の補完スクリプトを出力する。 |
 
-Save a command for later:
+<a id="configuration"></a>
 
-```sh
-repvix command add test -- cargo test
-repvix run test
-```
+## 設定
 
-Use `repvix --help` or `repvix <command> --help` for all options.
+- 共有する定義は`manifests/<名前>.yaml`に、ローカルで選択中の名前は`.repvix/state.yaml`に保存する。
+- `revision.branch`にブランチ名を、`revision.commit`に`HEAD`または完全なコミットIDを指定する。
+- `strict`を含む必須項目と記載例は[データ構造の仕様](docs/S001_data_structure.md)に定める。
+- マニフェストの選択、別名保存、完全回復の手順は[利用ガイド](docs/guide.md#workspace-commands)に記載している。
 
-## Configuration
+<a id="documentation"></a>
 
-`repvix.yaml` stores your repositories, paths, optional branches, and saved commands.
+## ドキュメント
 
-- `workspace.base_path` is the clone root, relative to the config file or absolute.
-- `add --path tools` places a repository at `<base_path>/tools/<repository-name>`.
-- `add --branch develop` saves the branch that `repvix clone` will prepare.
+| 番号 | マニフェスト方式の仕様書 |
+| --- | --- |
+| S001 | [データ構造の仕様](docs/S001_data_structure.md) |
+| S002 | [ワークスペースの初期化仕様](docs/S002_initialize_repvix.md) |
+| S003 | [リポジトリの登録・解除と照会の仕様](docs/S003_register_repos.md) |
+| S004 | [リポジトリのクローン仕様](docs/S004_clone_repos.md) |
+| S005 | [リポジトリの同期仕様](docs/S005_sync_repos.md) |
+| S006 | [マニフェストの保存と切り替え](docs/S006_manage_manifests.md) |
 
-`clone` can switch existing repositories to their configured branches; it does
-not fetch or pull them. Without a configured branch, existing checkouts stay on
-their current branch. `branch` and `checkout` do not change the saved configuration.
+<a id="contributing"></a>
 
-See the [usage guide](docs/guide.md) for a YAML example, branch behavior,
-import options, stored commands, and Bash completion.
+## 開発に参加する
 
-## Contributing
+- 開発時のチェックとリリースの手順は[開発ガイド](CONTRIBUTING.md)に記載している。
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for development checks and release instructions.
+<a id="license"></a>
 
-## License
+## ライセンス
 
-[MIT](LICENSE)
+- 本プロジェクトには[MITライセンス](LICENSE)を適用する。

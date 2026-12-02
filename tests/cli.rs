@@ -1,553 +1,456 @@
+mod common;
+use common::*;
+use repvix::manifest::Manifest;
 use std::fs;
-use std::process::Command;
+use std::path::Path;
+use std::process::{Command, Output};
 use tempfile::tempdir;
 
-fn repvix() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_repvix"))
-}
-
-#[test]
-fn init_add_and_list_preserve_repository_name() {
-    let directory = tempdir().unwrap();
-
-    let init = repvix()
-        .current_dir(directory.path())
-        .args(["init", "--name", "demo", "--base-path", "sources"])
-        .output()
-        .unwrap();
-    assert!(
-        init.status.success(),
-        "{}",
-        String::from_utf8_lossy(&init.stderr)
-    );
-
-    let add = repvix()
-        .current_dir(directory.path())
-        .args(["add", "git@github.com:acme/api.git", "--path", "services"])
-        .output()
-        .unwrap();
-    assert!(
-        add.status.success(),
-        "{}",
-        String::from_utf8_lossy(&add.stderr)
-    );
-
-    let list = repvix()
-        .current_dir(directory.path())
-        .arg("list")
-        .output()
-        .unwrap();
-    assert!(
-        list.status.success(),
-        "{}",
-        String::from_utf8_lossy(&list.stderr)
-    );
-    let stdout = String::from_utf8(list.stdout).unwrap();
-    let header = stdout.lines().next().unwrap();
-    assert!(header.starts_with("NAME  DESTINATION"), "{stdout}");
-    assert!(header.ends_with("REMOTE"), "{stdout}");
-    assert!(stdout.contains("sources/services/api"), "{stdout}");
-    assert!(!stdout.contains("sources/services\t"), "{stdout}");
-    assert!(!stdout.contains("\x1b["), "{stdout:?}");
-
-    let yaml = fs::read_to_string(directory.path().join("repvix.yaml")).unwrap();
-    assert!(yaml.contains("version: 2"), "{yaml}");
-    assert!(yaml.contains("base_path: sources"), "{yaml}");
-    assert!(yaml.contains("name: api"), "{yaml}");
-    assert!(yaml.contains("path: services"), "{yaml}");
-    assert!(!yaml.contains("tags:"), "{yaml}");
-}
-
-#[test]
-fn status_summarizes_each_repository_in_a_table() {
-    let directory = tempdir().unwrap();
-    assert!(
-        repvix()
-            .current_dir(directory.path())
-            .arg("init")
-            .status()
-            .unwrap()
-            .success()
-    );
-    assert!(
-        repvix()
-            .current_dir(directory.path())
-            .args(["add", "git@github.com:acme/api.git"])
-            .status()
-            .unwrap()
-            .success()
-    );
-    let repository = directory.path().join("repos/api");
-    fs::create_dir_all(&repository).unwrap();
-    assert!(
-        Command::new("git")
-            .current_dir(&repository)
-            .args(["init", "--quiet", "--initial-branch", "main"])
-            .status()
-            .unwrap()
-            .success()
-    );
-    fs::write(repository.join("notes.txt"), "not committed\n").unwrap();
-
-    let status = repvix()
-        .current_dir(directory.path())
-        .arg("status")
-        .output()
-        .unwrap();
-
-    assert!(
-        status.status.success(),
-        "{}",
-        String::from_utf8_lossy(&status.stderr)
-    );
-    let stdout = String::from_utf8(status.stdout).unwrap();
-    assert!(
-        stdout.starts_with("NAME  BRANCH  SYNC  STATE    CHANGES      DESTINATION\n"),
-        "{stdout}"
-    );
-    assert!(
-        stdout.contains("api   main    -     changed  1 untracked  repos/api"),
-        "{stdout}"
-    );
-    assert!(stdout.contains("Summary: 1 changed"), "{stdout}");
-    assert!(!stdout.contains("\x1b["), "{stdout:?}");
-}
-
-#[test]
-fn import_updates_a_legacy_local_path_entry_from_origin() {
-    let directory = tempdir().unwrap();
-    let repository = directory.path().join("sources/api");
-    fs::create_dir_all(&repository).unwrap();
-    assert!(
-        Command::new("git")
-            .current_dir(&repository)
-            .args(["init", "--quiet"])
-            .status()
-            .unwrap()
-            .success()
-    );
-    assert!(
-        Command::new("git")
-            .current_dir(&repository)
-            .args(["remote", "add", "origin", "git@github.com:acme/api.git",])
-            .status()
-            .unwrap()
-            .success()
-    );
-    fs::write(
-        directory.path().join("repvix.yaml"),
-        r#"version: 1
-workspace:
-  name: demo
-  base_path: ./sources
-repos:
-- url: ./sources/api
-"#,
-    )
-    .unwrap();
-
-    let imported = repvix()
-        .current_dir(directory.path())
-        .args(["import", "./sources/api"])
-        .output()
-        .unwrap();
-    assert!(
-        imported.status.success(),
-        "{}",
-        String::from_utf8_lossy(&imported.stderr)
-    );
-    assert!(
-        String::from_utf8_lossy(&imported.stdout).contains("updated api"),
-        "{}",
-        String::from_utf8_lossy(&imported.stdout)
-    );
-
-    let yaml = fs::read_to_string(directory.path().join("repvix.yaml")).unwrap();
-    assert!(yaml.contains("version: 2"), "{yaml}");
-    assert!(yaml.contains("name: api"), "{yaml}");
-    assert!(yaml.contains("url: git@github.com:acme/api.git"), "{yaml}");
-    assert!(yaml.contains("path: ."), "{yaml}");
-}
-
-#[test]
-fn bulk_import_continues_after_a_failure_and_reports_a_summary() {
-    let directory = tempdir().unwrap();
-    assert!(
-        repvix()
-            .current_dir(directory.path())
-            .arg("init")
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-
-    for name in ["api", "web"] {
-        let repository = directory.path().join("repos").join(name);
-        fs::create_dir_all(&repository).unwrap();
-        assert!(
-            Command::new("git")
-                .current_dir(&repository)
-                .args(["init", "--quiet"])
-                .status()
-                .unwrap()
-                .success()
-        );
-        assert!(
-            Command::new("git")
-                .current_dir(&repository)
-                .args([
-                    "remote",
-                    "add",
-                    "origin",
-                    &format!("git@github.com:acme/{name}.git"),
-                ])
-                .status()
-                .unwrap()
-                .success()
-        );
-    }
-
-    let imported = repvix()
-        .current_dir(directory.path())
-        .args(["import", "./repos/api", "./repos/missing", "./repos/web"])
-        .output()
-        .unwrap();
-
-    assert!(!imported.status.success());
-    let stdout = String::from_utf8(imported.stdout).unwrap();
-    let rows: Vec<Vec<&str>> = stdout
-        .lines()
-        .map(|line| line.split_whitespace().collect())
-        .collect();
-    assert!(
-        rows.iter()
-            .any(|row| row.as_slice() == ["imported", "api", "repos/api"]),
-        "{stdout}"
-    );
-    assert!(
-        rows.iter()
-            .any(|row| row.as_slice() == ["failed", "repos/missing", "-"]),
-        "{stdout}"
-    );
-    assert!(
-        rows.iter()
-            .any(|row| row.as_slice() == ["imported", "web", "repos/web"]),
-        "{stdout}"
-    );
-    assert!(
-        stdout.contains("Summary: 2 imported, 0 updated, 1 failed"),
-        "{stdout}"
-    );
-    assert!(stdout.contains("Errors:\n  repos/missing:"), "{stdout}");
-    assert!(!stdout.contains("\x1b["), "{stdout:?}");
-    assert!(
-        String::from_utf8_lossy(&imported.stderr).contains("import failed for 1 repository"),
-        "{}",
-        String::from_utf8_lossy(&imported.stderr)
-    );
-
-    let yaml = fs::read_to_string(directory.path().join("repvix.yaml")).unwrap();
-    assert!(yaml.contains("name: api"), "{yaml}");
-    assert!(yaml.contains("name: web"), "{yaml}");
-}
-
-#[test]
-fn bulk_import_rejects_a_shared_url_override() {
-    let directory = tempdir().unwrap();
-    assert!(
-        repvix()
-            .current_dir(directory.path())
-            .arg("init")
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-
-    let imported = repvix()
-        .current_dir(directory.path())
+fn terminal(root: &Path, args: &[&str], reply: &str) -> Output {
+    // Both supported platforms provide Python's standard pseudo-terminal interface.
+    Command::new("python3")
+        .current_dir(root)
         .args([
-            "import",
-            "./repos/api",
-            "./repos/web",
-            "--url",
-            "git@github.com:acme/api.git",
+            "-c",
+            r#"
+import os, pty, subprocess, sys
+master, slave = pty.openpty()
+os.write(master, sys.argv[1].encode())
+child = subprocess.run(sys.argv[2:], stdin=slave, timeout=10)
+sys.exit(child.returncode)
+"#,
+            reply,
+            env!("CARGO_BIN_EXE_repvix"),
         ])
+        .args(args)
         .output()
-        .unwrap();
+        .unwrap()
+}
 
-    assert!(!imported.status.success());
-    assert!(
-        String::from_utf8_lossy(&imported.stderr)
-            .contains("--url can only be used when importing one repository"),
-        "{}",
-        String::from_utf8_lossy(&imported.stderr)
-    );
+fn init(root: &Path) {
+    successful(repvix(root, &["init", "--name", "demo"]));
+}
+
+fn register(root: &Path, name: &str) -> std::path::PathBuf {
+    let remote = create_repository(&root.join("sources"), name, "develop");
+    successful(repvix(root, &["add", remote.to_str().unwrap()]));
+    remote
 }
 
 #[test]
-fn regex_import_discovers_repositories_below_the_base_path() {
-    let directory = tempdir().unwrap();
+fn selection_is_separate_from_definitions_and_checkout_is_read_only_for_worktrees() {
+    let d = tempdir().unwrap();
+    let root = d.path();
+    init(root);
+    let def = root.join("manifests/default.yaml");
+    let original = fs::read(&def).unwrap();
+    assert!(!repvix(root, &["init"]).status.success());
+    assert_eq!(fs::read(&def).unwrap(), original);
+    register(root, "api");
+    fs::copy(&def, root.join("manifests/team.yaml")).unwrap();
+    let state = root.join(".repvix/state.yaml");
+    fs::remove_file(&state).unwrap();
+    let names = successful(repvix(root, &["manifest", "list"]));
+    assert!(names.contains("team") && !names.contains('*'));
+    assert!(!repvix(root, &["list"]).status.success());
+    successful(repvix(
+        &root.join("repos"),
+        &["manifest", "checkout", "team"],
+    ));
+    assert!(successful(repvix(root, &["manifest", "list"])).contains("* team"));
+    assert!(successful(repvix(root, &["list"])).contains("api"));
+    assert!(successful(repvix(root, &["status"])).contains("not cloned"));
+    assert!(!root.join("repos/api").exists());
+    assert!(!repvix(root, &["remove", "api", "unknown"]).status.success());
+    assert_eq!(Manifest::load(root, "team").unwrap().repos.len(), 1);
+    successful(repvix(root, &["remove", "--regex", "^api$"]));
+    assert!(Manifest::load(root, "team").unwrap().repos.is_empty());
+    assert_eq!(Manifest::load(root, "default").unwrap().repos.len(), 1);
     assert!(
-        repvix()
-            .current_dir(directory.path())
-            .arg("init")
-            .output()
-            .unwrap()
+        !repvix(root, &["manifest", "checkout", "../default"])
             .status
             .success()
     );
+    fs::remove_file(root.join("manifests/team.yaml")).unwrap();
+    assert!(!repvix(root, &["list"]).status.success());
+}
 
-    for (parent, name) in [("apps", "api"), ("apps", "web"), ("services", "worker")] {
-        let repository = directory.path().join("repos").join(parent).join(name);
-        fs::create_dir_all(&repository).unwrap();
+#[test]
+fn schema_rejects_invalid_types_keys_paths_and_revisions() {
+    let d = tempdir().unwrap();
+    let root = d.path();
+    init(root);
+    successful(repvix(
+        root,
+        &["add", "https://example.org/api.git", "--branch", "main"],
+    ));
+    let file = root.join("manifests/default.yaml");
+    let good = fs::read_to_string(&file).unwrap();
+    for (before, after) in [
+        ("version: 1", "version: 2"),
+        ("strict: false", "strict: \"false\""),
+        ("strict: false", "strict: false\nstrict: true"),
+        ("strict: false", "unknown: true"),
+        ("name: demo", "name: 3"),
+        ("branch: main", "branch: HEAD"),
+        ("commit: HEAD", "commit: null"),
+        ("commit: HEAD", "commit: 12345"),
+        ("commit: HEAD", "commit: main"),
+        ("commit: HEAD", ""),
+        ("destination: api", "destination: ../api"),
+        ("destination: api", "destination: dir//api"),
+        ("destination: api", "destination: other"),
+        ("destination: api", "destination: /api"),
+    ] {
+        assert!(good.contains(before));
+        fs::write(&file, good.replace(before, after)).unwrap();
         assert!(
-            Command::new("git")
-                .current_dir(&repository)
-                .args(["init", "--quiet"])
-                .status()
-                .unwrap()
-                .success()
-        );
-        assert!(
-            Command::new("git")
-                .current_dir(&repository)
-                .args([
-                    "remote",
-                    "add",
-                    "origin",
-                    &format!("git@github.com:acme/{name}.git"),
-                ])
-                .status()
-                .unwrap()
-                .success()
+            !repvix(root, &["list"]).status.success(),
+            "accepted {after}"
         );
     }
-
-    let apps = repvix()
-        .current_dir(directory.path())
-        .args(["import", "--regex", "^apps/"])
-        .output()
-        .unwrap();
-    assert!(
-        apps.status.success(),
-        "{}",
-        String::from_utf8_lossy(&apps.stderr)
-    );
-    let stdout = String::from_utf8(apps.stdout).unwrap();
-    assert!(
-        stdout.contains("Summary: 2 imported, 0 updated"),
-        "{stdout}"
-    );
-    let yaml = fs::read_to_string(directory.path().join("repvix.yaml")).unwrap();
-    assert!(yaml.contains("name: api"), "{yaml}");
-    assert!(yaml.contains("name: web"), "{yaml}");
-    assert!(!yaml.contains("name: worker"), "{yaml}");
-
-    let all = repvix()
-        .current_dir(directory.path())
-        .args(["import", "--regex", ".*"])
-        .output()
-        .unwrap();
-    assert!(
-        all.status.success(),
-        "{}",
-        String::from_utf8_lossy(&all.stderr)
-    );
-    let stdout = String::from_utf8(all.stdout).unwrap();
-    assert!(
-        stdout.contains("Summary: 1 imported, 2 updated"),
-        "{stdout}"
-    );
-    let yaml = fs::read_to_string(directory.path().join("repvix.yaml")).unwrap();
-    assert!(yaml.contains("name: worker"), "{yaml}");
-
-    let invalid = repvix()
-        .current_dir(directory.path())
-        .args(["import", "--regex", "["])
-        .output()
-        .unwrap();
-    assert!(!invalid.status.success());
-    assert!(
-        String::from_utf8_lossy(&invalid.stderr).contains("invalid regular expression"),
-        "{}",
-        String::from_utf8_lossy(&invalid.stderr)
-    );
+    let empty_yaml =
+        "version: 1\nstrict: false\nworkspace: {name: demo, base_path: repos}\nrepos: null\n";
+    fs::write(&file, empty_yaml).unwrap();
+    assert!(!repvix(root, &["list"]).status.success());
+    fs::write(&file, good).unwrap();
+    let state = root.join(".repvix/state.yaml");
+    for invalid in [
+        "version: 1\n",
+        "version: 2\nactive_manifest: default",
+        "version: 1\nactive_manifest: 9",
+        "version: 1\nactive_manifest: default\nx: 1",
+    ] {
+        fs::write(&state, invalid).unwrap();
+        assert!(!repvix(root, &["manifest", "list"]).status.success());
+    }
+    fs::write(&state, "version: 1\nactive_manifest: null\n").unwrap();
+    successful(repvix(root, &["manifest", "list"]));
+    assert!(!repvix(root, &["list"]).status.success());
 }
 
 #[test]
-fn remove_only_updates_configuration_and_sync_warns_about_the_kept_repository() {
-    let directory = tempdir().unwrap();
+fn exports_are_interactive_complete_and_never_overwrite() {
+    let d = tempdir().unwrap();
+    let root = d.path();
+    init(root);
+    register(root, "api");
+    assert!(!repvix(root, &["manifest", "export", "ci"]).status.success());
+    assert!(!root.join("manifests/ci.yaml").exists());
     assert!(
-        repvix()
-            .current_dir(directory.path())
-            .arg("init")
-            .output()
-            .unwrap()
+        !terminal(root, &["manifest", "export", "pin"], "y\n")
             .status
             .success()
     );
-    for (name, parent) in [("api", "apps"), ("web", "services")] {
+    successful(terminal(root, &["manifest", "export", "copy"], "\n"));
+    successful(repvix(root, &["clone"]));
+    let api = root.join("repos/api");
+    let oid = git(&api, &["rev-parse", "HEAD"]);
+    let pin = terminal(root, &["manifest", "export", "pin"], "invalid\nY\n");
+    assert!(String::from_utf8_lossy(&pin.stderr).contains("Enter y or n"));
+    successful(pin);
+    for (name, flag) in [("automatic", "--pin"), ("definition", "--copy")] {
+        successful(repvix(root, &["manifest", "export", name, flag]));
+        let saved = Manifest::load(root, name).unwrap();
+        assert_eq!(
+            saved.repos[0].revision.commit,
+            if flag == "--pin" {
+                oid.as_str()
+            } else {
+                "HEAD"
+            }
+        );
+    }
+    let yaml = root.join("manifests/pin.yaml");
+    let saved = fs::read_to_string(&yaml).unwrap();
+    assert!(saved.contains(&format!("commit: \"{oid}\"")), "{saved}");
+    assert!(
+        !terminal(root, &["manifest", "export", "pin"], "n\n")
+            .status
+            .success()
+    );
+    assert_eq!(fs::read_to_string(&yaml).unwrap(), saved);
+    assert!(successful(repvix(root, &["manifest", "list"])).contains("* default"));
+    fs::write(api.join("untracked"), "data").unwrap();
+    for answer in ["y\n", "n\n"] {
         assert!(
-            repvix()
-                .current_dir(directory.path())
-                .args([
-                    "add",
-                    &format!("git@github.com:acme/{name}.git"),
-                    "--path",
-                    parent,
-                ])
-                .output()
-                .unwrap()
+            !terminal(root, &["manifest", "export", "dirty"], answer)
                 .status
                 .success()
         );
-        let repository = directory.path().join("repos").join(parent).join(name);
-        fs::create_dir_all(&repository).unwrap();
-        fs::write(repository.join("keep-me"), "still here\n").unwrap();
+        assert!(!root.join("manifests/dirty.yaml").exists());
     }
-
-    let rejected = repvix()
-        .current_dir(directory.path())
-        .args(["remove", "api", "missing"])
-        .output()
-        .unwrap();
-    assert!(!rejected.status.success());
+    git(&api, &["add", "untracked"]);
     assert!(
-        String::from_utf8_lossy(&rejected.stderr).contains("unknown repository: missing"),
-        "{}",
-        String::from_utf8_lossy(&rejected.stderr)
-    );
-    let yaml = fs::read_to_string(directory.path().join("repvix.yaml")).unwrap();
-    assert!(yaml.contains("name: api"), "{yaml}");
-    assert!(yaml.contains("name: web"), "{yaml}");
-
-    let removed = repvix()
-        .current_dir(directory.path())
-        .args(["remove", "api"])
-        .output()
-        .unwrap();
-    assert!(
-        removed.status.success(),
-        "{}",
-        String::from_utf8_lossy(&removed.stderr)
-    );
-    let stdout = String::from_utf8(removed.stdout).unwrap();
-    assert!(stdout.contains("removed  api"), "{stdout}");
-    assert!(stdout.contains("working directory was kept"), "{stdout}");
-    assert!(
-        directory.path().join("repos/apps/api/keep-me").is_file(),
-        "repository contents were deleted"
-    );
-    let yaml = fs::read_to_string(directory.path().join("repvix.yaml")).unwrap();
-    assert!(!yaml.contains("name: api"), "{yaml}");
-    assert!(yaml.contains("name: web"), "{yaml}");
-
-    let removed = repvix()
-        .current_dir(directory.path())
-        .args(["remove", "--regex", "^services/"])
-        .output()
-        .unwrap();
-    assert!(
-        removed.status.success(),
-        "{}",
-        String::from_utf8_lossy(&removed.stderr)
-    );
-    assert!(
-        directory
-            .path()
-            .join("repos/services/web/keep-me")
-            .is_file(),
-        "repository contents were deleted"
-    );
-    let yaml = fs::read_to_string(directory.path().join("repvix.yaml")).unwrap();
-    assert!(!yaml.contains("name: web"), "{yaml}");
-
-    let api = directory.path().join("repos/apps/api");
-    assert!(
-        Command::new("git")
-            .current_dir(&api)
-            .args(["init", "--quiet"])
-            .status()
-            .unwrap()
+        !terminal(root, &["manifest", "export", "dirty"], "y\n")
+            .status
             .success()
     );
-    let sync = repvix()
-        .current_dir(directory.path())
-        .arg("sync")
-        .output()
-        .unwrap();
+    git(&api, &["reset", "--", "untracked"]);
+    fs::remove_file(api.join("untracked")).unwrap();
+    fs::write(api.join("tracked.txt"), "modified").unwrap();
     assert!(
-        sync.status.success(),
-        "{}",
-        String::from_utf8_lossy(&sync.stderr)
+        !terminal(root, &["manifest", "export", "dirty"], "n\n")
+            .status
+            .success()
     );
-    let stdout = String::from_utf8(sync.stdout).unwrap();
     assert!(
-        stdout.contains("1 Git repository is not configured and will be skipped by sync"),
-        "{stdout}"
+        !terminal(root, &["manifest", "export", "eof"], "\u{4}")
+            .status
+            .success()
     );
-    assert!(stdout.contains("repos/apps/api"), "{stdout}");
-    assert!(api.join("keep-me").is_file());
+    assert!(!root.join("manifests/eof.yaml").exists());
 }
 
 #[test]
-fn stores_commands_as_program_and_arguments() {
-    let directory = tempdir().unwrap();
-    assert!(
-        repvix()
-            .current_dir(directory.path())
-            .arg("init")
-            .status()
-            .unwrap()
-            .success()
-    );
-
-    let add = repvix()
-        .current_dir(directory.path())
-        .args([
-            "command",
-            "add",
-            "test",
-            "--description",
-            "Run tests",
-            "--",
-            "cargo",
-            "test",
-            "--all",
-        ])
-        .output()
-        .unwrap();
-    assert!(
-        add.status.success(),
-        "{}",
-        String::from_utf8_lossy(&add.stderr)
-    );
-
-    let yaml = fs::read_to_string(directory.path().join("repvix.yaml")).unwrap();
-    assert!(yaml.contains("program: cargo"), "{yaml}");
-    assert!(yaml.contains("- --all"), "{yaml}");
+fn sync_fast_forwards_protects_local_commits_and_restores_pins() {
+    let d = tempdir().unwrap();
+    let root = d.path();
+    init(root);
+    let remote = register(root, "api");
+    successful(repvix(root, &["clone"]));
+    successful(terminal(root, &["manifest", "export", "tested"], "y\n"));
+    let api = root.join("repos/api");
+    let first = git(&api, &["rev-parse", "HEAD"]);
+    fs::write(remote.join("tracked.txt"), "upstream\n").unwrap();
+    commit(&remote);
+    let second = git(&remote, &["rev-parse", "HEAD"]);
+    successful(repvix(root, &["clone"]));
+    assert_eq!(git(&api, &["rev-parse", "HEAD"]), first);
+    successful(repvix(root, &["sync"]));
+    assert_eq!(git(&api, &["rev-parse", "HEAD"]), second);
+    fs::write(api.join("tracked.txt"), "local\n").unwrap();
+    commit(&api);
+    let local = git(&api, &["rev-parse", "HEAD"]);
+    assert!(!repvix(root, &["sync"]).status.success());
+    assert_eq!(git(&api, &["rev-parse", "main"]), local);
+    successful(repvix(root, &["manifest", "checkout", "tested"]));
+    successful(repvix(root, &["sync"]));
+    assert_eq!(git(&api, &["rev-parse", "HEAD"]), first);
+    assert_eq!(git(&api, &["branch", "--show-current"]), "");
+    assert_eq!(git(&api, &["rev-parse", "main"]), local);
 }
 
 #[test]
-fn generates_standalone_bash_completion_outside_a_workspace() {
-    let directory = tempdir().unwrap();
-    let completion = repvix()
-        .current_dir(directory.path())
-        .args(["completions", "bash"])
-        .output()
-        .unwrap();
-    assert!(
-        completion.status.success(),
-        "{}",
-        String::from_utf8_lossy(&completion.stderr)
+fn strict_preflight_catches_conflicts_before_any_worktree_changes() {
+    let d = tempdir().unwrap();
+    let root = d.path();
+    init(root);
+    let a = register(root, "a");
+    let b = register(root, "b");
+    successful(repvix(root, &["clone"]));
+    let original = git(&a, &["rev-parse", "HEAD"]);
+    for repo in [a, b] {
+        fs::write(repo.join("tracked.txt"), "upstream").unwrap();
+        commit(&repo);
+    }
+    fs::write(root.join("repos/b/tracked.txt"), "mine").unwrap();
+    let mut manifest = Manifest::load(root, "default").unwrap();
+    manifest.strict = true;
+    manifest.save(root, "default", false).unwrap();
+    assert!(!repvix(root, &["sync"]).status.success());
+    assert_eq!(git(&root.join("repos/a"), &["rev-parse", "HEAD"]), original);
+    assert_eq!(
+        fs::read_to_string(root.join("repos/b/tracked.txt")).unwrap(),
+        "mine"
     );
-    let script = String::from_utf8(completion.stdout).unwrap();
-    assert!(script.starts_with("# bash completion for repvix"));
-    assert!(script.contains("init add import remove clone"));
-    assert!(script.contains("--path --branch -b --help"));
-    assert!(script.contains("--url --regex --branch -b --help"));
-    assert!(!script.contains("--from-base-path"));
-    assert!(script.contains("complete -F _repvix repvix"));
+    manifest.strict = false;
+    manifest.save(root, "default", false).unwrap();
+    assert!(!repvix(root, &["sync"]).status.success());
+    assert_ne!(git(&root.join("repos/a"), &["rev-parse", "HEAD"]), original);
+    successful(repvix(root, &["remove", "b"]));
+    assert!(successful(repvix(root, &["status"])).contains("unregistered"));
+    successful(repvix(root, &["sync"]));
+}
+
+#[test]
+fn all_missing_recovery_rolls_back_and_normal_clone_retries() {
+    let d = tempdir().unwrap();
+    let root = d.path();
+    init(root);
+    register(root, "a");
+    register(root, "b");
+    let mut manifest = Manifest::load(root, "default").unwrap();
+    manifest.repos[1].revision.branch = "missing".into();
+    manifest.save(root, "default", false).unwrap();
+    let failed = terminal(root, &["clone"], "y\n");
+    assert!(!failed.status.success());
+    assert!(String::from_utf8_lossy(&failed.stderr).contains("Roll back all new clones"));
+    assert_eq!(fs::read_dir(root.join("repos")).unwrap().count(), 0);
+    assert!(!terminal(root, &["clone"], "\n").status.success());
+    assert!(root.join("repos/a/.git").exists());
+    assert!(!root.join("repos/b").exists());
+    manifest.repos[1].revision.branch = "main".into();
+    manifest.save(root, "default", false).unwrap();
+    assert!(!repvix(root, &["clone", "--recover"]).status.success());
+    assert!(!root.join("repos/b").exists());
+    let mixed = terminal(root, &["clone"], "\u{4}");
+    assert!(!String::from_utf8_lossy(&mixed.stderr).contains("Roll back"));
+    successful(mixed);
+}
+
+#[test]
+fn partial_import_preserves_success_and_completion_matches_cli() {
+    let d = tempdir().unwrap();
+    let root = d.path();
+    init(root);
+    let api = create_repository(&root.join("repos"), "api", "develop");
+    git(
+        &api,
+        &["remote", "add", "origin", "https://example.org/api.git"],
+    );
+    assert!(
+        !repvix(root, &["import", "repos/absent", "repos/api"])
+            .status
+            .success()
+    );
+    assert!(successful(repvix(root, &["list"])).contains("api"));
+    assert!(
+        !repvix(
+            root,
+            &["import", "repos/api", "repos/other", "--url", "one"]
+        )
+        .status
+        .success()
+    );
+    let completions = successful(repvix(d.path(), &["completions", "bash"]));
+    assert!(completions.contains("manifest list") && completions.contains("complete -F _repvix"));
+    for args in [
+        vec!["exec"],
+        vec!["command"],
+        vec!["run"],
+        vec!["checkout"],
+        vec!["branch"],
+        vec!["sync", "--rebase"],
+        vec!["manifest", "export", "x", "--pin", "--copy"],
+    ] {
+        assert!(!repvix(root, &args).status.success());
+    }
+}
+
+#[test]
+fn published_snapshot_recovers_into_a_fresh_workspace() {
+    let d = tempdir().unwrap();
+    let root = d.path();
+    init(root);
+    let remote = register(root, "api");
+    let oid = git(&remote, &["rev-parse", "HEAD"]);
+    successful(repvix(root, &["clone", "--recover"]));
+    successful(repvix(root, &["manifest", "export", "tested", "--pin"]));
+    let fresh = tempdir().unwrap();
+    let defs = fresh.path().join("manifests");
+    fs::create_dir(&defs).unwrap();
+    fs::copy(root.join("manifests/tested.yaml"), defs.join("tested.yaml")).unwrap();
+    successful(repvix(fresh.path(), &["manifest", "checkout", "tested"]));
+    successful(repvix(fresh.path(), &["clone", "--recover"]));
+    let api = fresh.path().join("repos/api");
+    assert_eq!(git(&api, &["rev-parse", "HEAD"]), oid);
+    assert_eq!(git(&api, &["branch", "--show-current"]), "");
+    assert_eq!(
+        fs::read_to_string(api.join("tracked.txt")).unwrap(),
+        "main\n"
+    );
+    assert_eq!(git(&api, &["status", "--porcelain"]), "");
+    assert!(
+        !repvix(fresh.path(), &["clone", "--recover"])
+            .status
+            .success()
+    );
+}
+
+#[test]
+fn recovery_undoes_publication_when_a_parent_clone_occupies_a_nested_destination() {
+    let d = tempdir().unwrap();
+    let root = d.path();
+    init(root);
+    let parent = register(root, "parent");
+    fs::write(parent.join("child"), "occupied").unwrap();
+    git(&parent, &["add", "child"]);
+    commit(&parent);
+    let child = create_repository(&root.join("sources"), "child", "develop");
+    successful(repvix(
+        root,
+        &["add", child.to_str().unwrap(), "--path", "parent"],
+    ));
+    assert!(!repvix(root, &["clone", "--recover"]).status.success());
+    assert_eq!(fs::read_dir(root.join("repos")).unwrap().count(), 0);
+    assert_eq!(
+        fs::read_to_string(parent.join("child")).unwrap(),
+        "occupied"
+    );
+    successful(repvix(root, &["remove", "child"]));
+    successful(repvix(root, &["clone", "--recover"]));
+}
+
+#[test]
+fn concurrent_registration_preserves_each_update_and_initialization_can_be_retried() {
+    let d = tempdir().unwrap();
+    let root = d.path();
+    fs::create_dir(root.join(".gitignore")).unwrap();
+    assert!(!repvix(root, &["init"]).status.success());
+    assert!(!root.join("manifests/default.yaml").exists());
+    assert!(!root.join(".repvix/state.yaml").exists());
+    fs::remove_dir(root.join(".gitignore")).unwrap();
+    fs::write(root.join(".gitignore"), "*.cache").unwrap();
+    init(root);
+    let ignore = fs::read_to_string(root.join(".gitignore")).unwrap();
+    assert!(
+        ignore.contains("*.cache\n") && ignore.contains("/.repvix/") && ignore.contains("/repos/")
+    );
+    std::thread::scope(|scope| {
+        for n in 0..8 {
+            scope.spawn(move || {
+                successful(repvix(
+                    root,
+                    &[
+                        "add",
+                        &format!("https://example.org/r{n}.git"),
+                        "--branch",
+                        "main",
+                    ],
+                ));
+            });
+        }
+    });
+    assert_eq!(Manifest::load(root, "default").unwrap().repos.len(), 8);
+}
+
+#[test]
+fn mismatched_origins_warn_or_stop_before_placing_any_clone() {
+    let d = tempdir().unwrap();
+    let root = d.path();
+    init(root);
+    register(root, "a");
+    successful(repvix(root, &["clone"]));
+    let a = root.join("repos/a");
+    git(
+        &a,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "https://example.org/other.git",
+        ],
+    );
+    register(root, "b");
+    let mut manifest = Manifest::load(root, "default").unwrap();
+    manifest.strict = true;
+    manifest.save(root, "default", false).unwrap();
+    let status = successful(repvix(root, &["status"]));
+    assert!(status.contains("origin mismatch") && status.contains("not cloned"));
+    assert!(!repvix(root, &["clone"]).status.success());
+    assert!(!root.join("repos/b").exists());
+
+    manifest.strict = false;
+    manifest.save(root, "default", false).unwrap();
+    let cloned = repvix(root, &["clone"]);
+    assert!(String::from_utf8_lossy(&cloned.stderr).contains("a: origin mismatch"));
+    assert!(successful(cloned).contains("1 ready, 1 skipped"));
+    assert!(root.join("repos/b/.git").exists());
+    assert!(
+        !repvix(root, &["manifest", "export", "incomplete", "--pin"])
+            .status
+            .success()
+    );
+    assert!(!root.join("manifests/incomplete.yaml").exists());
 }
