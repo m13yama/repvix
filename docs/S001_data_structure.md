@@ -40,7 +40,7 @@ version: 2
 strict: true
 workspace:
   name: example
-  base_path: repos
+  base_path: .
 repos:
   - group: application
     destination: apps/frontend

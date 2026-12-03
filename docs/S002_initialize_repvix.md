@@ -9,7 +9,7 @@
 
 | コマンド                         | 動作                                                                                          |
 | -------------------------------- | --------------------------------------------------------------------------------------------- |
-| `repvix init`                    | 実行ディレクトリ名をワークスペースの表示名とし、配置先の基準ディレクトリを`repos`とする。     |
+| `repvix init`                    | 実行ディレクトリを配置の基準（`.`）とし、その名前をワークスペースの表示名とする。             |
 | `repvix init --name <表示名>`    | `workspace.name`に指定した表示名を記録する。                                                  |
 | `repvix init --base-path <パス>` | `workspace.base_path`に指定したパスを記録し、相対パスはワークスペースルートを基準に解決する。 |
 
@@ -25,7 +25,7 @@ version: 2
 strict: false
 workspace:
   name: example
-  base_path: repos
+  base_path: .
 repos: []
 ```
 
@@ -36,7 +36,8 @@ version: 1
 active_manifest: default
 ```
 
-- 初期化時は`/.repvix/state.yaml`と、作業ツリーの基準ディレクトリがルート配下にある場合はそのパスをルートの`.gitignore`に追記する。
+- 初期化時はルートの`.gitignore`に`/.repvix/state.yaml`を追記する。
+- 基準ディレクトリにルートのサブディレクトリを指定した場合は、そのパスも`.gitignore`に追記する。
 - `.repvix/manifests/`はチームで共有するためGitの追跡対象に含める。
 
 ## 既存のワークスペースと失敗時の扱い

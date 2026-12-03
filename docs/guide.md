@@ -45,7 +45,8 @@ cargo install --locked --path .
 
 ## 配置先と登録
 
-- `workspace.base_path`は、ワークスペースルートからの相対パスまたは絶対パスで指定する。
+- `workspace.base_path`の初期値は`.`であり、`repvix init`を実行したディレクトリを指す。
+- 別の基準ディレクトリは`repvix init --base-path <パス>`でワークスペースルートからの相対パスまたは絶対パスとして指定する。
 - `add`と`import`では既存または新しいグループ名を入力し、`clone`と`sync`では登録済みのグループ名を選ぶ。
 - `--group <名前>`を指定するとグループ選択の対話を省略できる。
 - グループが一つだけでも対話端末では名前を尋ね、入力を空のまま確定すると再入力を求める。
@@ -73,11 +74,11 @@ repvix remove apps/frontend
 
 ### 複数のディレクトリを一つのルートで管理する
 
-- 既存の作業ツリーを現在の場所で管理する場合は、共通の親ディレクトリで`workspace.base_path`を`.`に設定する。
+- 既存の作業ツリーを現在の場所で管理する場合は、共通の親ディレクトリで`repvix init`を実行する。
 - 次の例では、新しいワークスペースを初期化し、`src/`配下を`robot`、セットアップ用の作業ツリーを`tools`として登録する。
 
 ```sh
-repvix init --base-path .
+repvix init
 repvix import --regex '^src/' --group robot
 repvix import tools/setup --group tools
 repvix list

@@ -32,7 +32,7 @@ fn clone_prepares_explicit_and_remote_default_branches() {
         ("web", "develop"),
         ("worker", "main"),
     ] {
-        let repository = root.join("repos").join(name);
+        let repository = root.join(name);
         assert_eq!(git(&repository, &["branch", "--show-current"]), branch);
         assert_eq!(
             fs::read_to_string(repository.join("tracked.txt")).unwrap(),
@@ -48,7 +48,7 @@ fn clone_prepares_explicit_and_remote_default_branches() {
     assert!(list.contains("release/next"), "{list}");
     assert!(list.contains("develop"), "{list}");
 
-    let worker = root.join("repos/worker");
+    let worker = root.join("worker");
     git(&worker, &["checkout", "feature/local"]);
     fs::write(worker.join("tracked.txt"), "local edits\n").unwrap();
     assert!(
@@ -78,7 +78,7 @@ fn clone_switches_existing_branches_without_overwriting_conflicting_changes() {
     let mut config = Manifest::load(root, "default").unwrap();
     config.repos[0].revision.branch = "release/next".into();
     config.save(root, "default", false).unwrap();
-    let api = root.join("repos/api");
+    let api = root.join("api");
     fs::write(api.join("tracked.txt"), "local edits\n").unwrap();
 
     let web_remote = create_repository(&root.join("remotes"), "web", "develop");
@@ -102,7 +102,7 @@ fn clone_switches_existing_branches_without_overwriting_conflicting_changes() {
         "local edits\n"
     );
     assert_eq!(
-        git(&root.join("repos/web"), &["branch", "--show-current"]),
+        git(&root.join("web"), &["branch", "--show-current"]),
         "develop"
     );
 
@@ -144,9 +144,9 @@ fn clone_reports_missing_branches_and_continues_with_other_repositories() {
     assert!(!failed.status.success());
     assert!(String::from_utf8_lossy(&failed.stderr).contains("one or more repositories failed"));
     assert!(String::from_utf8_lossy(&failed.stderr).contains("missing"));
-    assert!(!root.join("repos/api/.git").exists());
+    assert!(!root.join("api/.git").exists());
     assert_eq!(
-        git(&root.join("repos/web"), &["branch", "--show-current"]),
+        git(&root.join("web"), &["branch", "--show-current"]),
         "develop"
     );
 }
@@ -155,9 +155,9 @@ fn clone_reports_missing_branches_and_continues_with_other_repositories() {
 fn import_records_current_branches_and_allows_explicit_overrides() {
     let directory = tempdir().unwrap();
     let root = directory.path();
-    successful(repvix(root, &["init"]));
+    let src = root.join("src");
     for (name, branch) in [("api", "release/next"), ("web", "develop")] {
-        let repository = create_repository(&root.join("repos"), name, branch);
+        let repository = create_repository(&src, name, branch);
         git(
             &repository,
             &[
@@ -169,26 +169,25 @@ fn import_records_current_branches_and_allows_explicit_overrides() {
         );
         git(&repository, &["checkout", branch]);
     }
-    successful(repvix(root, &["import", "--group", "fleet", "repos/api"]));
-    assert_eq!(
-        Manifest::load(root, "default").unwrap().repos[0]
-            .revision
-            .branch
-            .as_str(),
-        "release/next"
-    );
+    successful(repvix(root, &["init"]));
+    successful(repvix(root, &["import", "--group", "fleet", "src/api"]));
+    let config = Manifest::load(root, "default").unwrap();
+    assert_eq!(config.workspace.base_path, ".");
+    assert_eq!(config.repos[0].destination, "src/api");
+    assert_eq!(config.repos[0].revision.branch, "release/next");
 
     successful(repvix(
         root,
         &["import", "--group", "fleet", "--regex", ".*"],
     ));
     let config = Manifest::load(root, "default").unwrap();
+    assert_eq!(config.repos[1].destination, "src/web");
     assert_eq!(config.repos[0].revision.branch.as_str(), "release/next");
     assert_eq!(config.repos[1].revision.branch.as_str(), "develop");
 
-    let api = root.join("repos/api");
+    let api = src.join("api");
     git(&api, &["checkout", "main"]);
-    successful(repvix(root, &["import", "--group", "fleet", "repos/api"]));
+    successful(repvix(&src, &["import", "--group", "fleet", "api"]));
     assert_eq!(
         Manifest::load(root, "default").unwrap().repos[0]
             .revision
@@ -203,8 +202,8 @@ fn import_records_current_branches_and_allows_explicit_overrides() {
             "import",
             "--group",
             "fleet",
-            "repos/api",
-            "repos/web",
+            "src/api",
+            "src/web",
             "--branch",
             "feature/shared",
         ],
@@ -218,7 +217,7 @@ fn import_records_current_branches_and_allows_explicit_overrides() {
     );
     assert_eq!(git(&api, &["branch", "--show-current"]), "main");
     assert_eq!(
-        git(&root.join("repos/web"), &["branch", "--show-current"]),
+        git(&src.join("web"), &["branch", "--show-current"]),
         "develop"
     );
 

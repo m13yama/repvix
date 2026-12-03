@@ -28,7 +28,10 @@ sys.exit(child.returncode)
 }
 
 fn init(root: &Path) {
-    successful(repvix(root, &["init", "--name", "demo"]));
+    successful(repvix(
+        root,
+        &["init", "--name", "demo", "--base-path", "repos"],
+    ));
 }
 
 fn register(root: &Path, name: &str) -> std::path::PathBuf {
@@ -676,7 +679,7 @@ fn exports_preserve_all_groups_and_bulk_import_can_regroup_pinned_repositories()
 fn nested_v2_selection_does_not_shadow_shared_hidden_manifests() {
     let d = tempdir().unwrap();
     let root = d.path();
-    init(root);
+    successful(repvix(root, &["init"]));
     register(root, "cart");
     git(root, &["init", "--quiet"]);
     assert_eq!(

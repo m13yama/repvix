@@ -11,7 +11,7 @@
 | コマンド例                                                                                       | 登録内容                                                                                                   |
 | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
 | `repvix add https://example.org/apps/frontend.git --path apps --branch main --group application` | 取得元を指定し、配置先を`apps/frontend`、追従するブランチを`main`として登録する。                          |
-| `repvix import repos/apps/frontend --group application`                                          | 既存の作業ツリーから取得元、配置先、現在のブランチを読み取って登録する。                                   |
+| `repvix import apps/frontend --group application`                                                | 既存の作業ツリーから取得元、配置先、現在のブランチを読み取って登録する。                                   |
 | `repvix import --regex '^apps/' --group application`                                             | `workspace.base_path`配下の作業ツリーのうち、相対パスが正規表現に一致するものを一括登録する。              |
 | `repvix remove <名前または配置先>`                                                               | 選択中のマニフェストの`repos`から対象の登録を取り除く。                                                    |
 | `repvix list`                                                                                    | 未クローンの登録先も含め、選択中のマニフェストにある配置先・取得元・リビジョン指定を表示する。             |

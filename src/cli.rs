@@ -25,7 +25,8 @@ enum Command {
     Init {
         #[arg(long)]
         name: Option<String>,
-        #[arg(long, default_value = "repos")]
+        /// Base directory for worktrees, relative to the workspace root or absolute.
+        #[arg(long, default_value = ".")]
         base_path: String,
     },
     /// Register a remote or local repository in the selected manifest.
