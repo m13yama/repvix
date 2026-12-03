@@ -48,7 +48,6 @@ cargo install --locked --path .
 
 ## 使い始める
 
-- 以下の手順はrepvix v3.0.0以降に対応する。
 - 公開リポジトリのbatとfdでワークスペースを作成する例である。
 - URLは利用したいリポジトリのものに置き換えられる。
 
@@ -64,16 +63,19 @@ repvix status
 ```
 
 - `add`・`import`・`clone`・`sync`は対話端末でグループ名を尋ね、スクリプトでは`--group <名前>`で指定する。
-- この手順で`.repvix/manifests/default.yaml`が作成され、各リポジトリが`repos/bat`と`repos/fd`に配置される。
+- v4.0.0以降の`repvix init`は実行したディレクトリを配置の基準とする。
+- この例では`my-workspace/bat`と`my-workspace/fd`にクローンする。
 - ワークスペースのコマンドは、このディレクトリとその配下で実行できる。
-- 既存のローカルリポジトリをまとめて登録する場合は、新しいワークスペースのルートで、リポジトリ群の親ディレクトリを指定する。
+- 既存のリポジトリが`src/`の直下にある場合は、`src/`の親ディレクトリで次を実行する。
 
 ```sh
-repvix init --base-path /path/to/existing/repos
-repvix import --regex '.*' --group tools
+repvix init
+repvix import src/* --group tools
 ```
 
 - `import`は各リポジトリの`origin`のURLと現在のブランチを記録する。
+- 別のディレクトリを基準にする場合は、初期化時に`--base-path <パス>`で指定する。
+- v3.0.0と同じ`repos/`配下に配置する場合は、`repvix init --base-path repos`を使う。
 
 <a id="commands"></a>
 <a id="manifest-commands"></a>

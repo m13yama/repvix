@@ -19,7 +19,7 @@
 
 - 取得元には各項目の`url`を使い、新しく作成する作業ツリーの`origin`に設定する。
 - 配置先は`workspace.base_path`と`destination`を連結し、基準ディレクトリが相対パスの場合はワークスペースルートから解決する。
-- たとえば[マニフェスト形式v2の記載例](S001_data_structure.md#マニフェスト形式v2)では、`https://example.org/apps/frontend.git`をワークスペース内の`repos/apps/frontend`にクローンする。
+- たとえば[マニフェスト形式v2の記載例](S001_data_structure.md#マニフェスト形式v2)では、`https://example.org/apps/frontend.git`をワークスペース内の`apps/frontend`にクローンする。
 
 - `strict: true`では、選択グループの全配置先の事前確認を終えてからクローンや切替を開始する。
 
